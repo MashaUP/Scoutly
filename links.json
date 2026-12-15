@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "project": "scoutly",
+  "revision": 1,
+  "links": {
+    "discord": { "url": "https://discord.gg/EPsbQCuAkx", "enabled": true, "label": "Discord" },
+    "kofi": { "url": "https://ko-fi.com/mashaup", "enabled": true, "label": "Ko-fi" }
+  }
+}

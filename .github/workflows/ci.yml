@@ -1,0 +1,76 @@
+# A ogni push: controlli, lint, tipi, prove di unità e di integrazione (anche su PostgreSQL vero), prove nel browser, pacchetto di prova.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: scoutly, POSTGRES_PASSWORD: prova, POSTGRES_DB: scoutly_prova }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U scoutly -d scoutly_prova" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Controlli, lint, tipi, unità, integrazione
+        run: npm test
+      - name: Le stesse prove di integrazione su PostgreSQL
+        run: npm run integrazione
+        env:
+          TEST_DATABASE_URL: postgres://scoutly:prova@127.0.0.1:5432/scoutly_prova
+      - name: Interfaccia
+        run: npm run build
+      - name: Prove nel browser
+        run: |
+          npx playwright-core install --with-deps chromium
+          npm run test:e2e
+      - name: Pacchetto di prova
+        run: npm run pacchetto
+      - uses: actions/upload-artifact@v5
+        with:
+          name: scoutly-${{ github.sha }}
+          path: dist/*.zip*
+          retention-days: 14
+
+  # La prova da casa si fa quasi sempre su Windows: si accende Scoutly come farebbe una persona.
+  windows:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Avvia-Scoutly e pagina che risponde
+        shell: pwsh
+        env:
+          SENZA_BROWSER: "1"
+        run: |
+          $p = Start-Process -FilePath cmd.exe -ArgumentList '/c', 'Avvia-Scoutly.cmd' -PassThru -RedirectStandardOutput fuori.log -RedirectStandardError errori.log
+          $ok = $false
+          for ($i = 0; $i -lt 150 -and -not $ok; $i++) { Start-Sleep 2; try { $ok = (Invoke-RestMethod http://localhost:3100/salute).ok } catch {} }
+          Get-Content fuori.log, errori.log
+          if (-not $ok) { throw 'Scoutly non si è acceso' }
+          (Invoke-RestMethod http://localhost:3100/api/io) | ConvertTo-Json
+          Stop-Process -Id $p.Id -Force

@@ -1,0 +1,61 @@
+# Due lavori piccoli sul server: portare fuori la copia di ogni notte (già cifrata) e aggiornare i link senza una versione nuova.
+name: Server
+
+on:
+  schedule:
+    - cron: "40 3 * * *"
+  push:
+    branches: [main]
+    paths: [links.json]
+  workflow_dispatch:
+    inputs:
+      cosa:
+        description: "Cosa fare"
+        type: choice
+        options: [copia, link]
+        default: copia
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+      SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+      COSA: ${{ github.event_name == 'push' && 'link' || inputs.cosa || 'copia' }}
+    steps:
+      - id: segreti
+        run: |
+          if [ -z "$SERVER_HOST" ] || [ -z "$SERVER_USER" ] || [ -z "$SERVER_SSH_KEY" ] || [ -z "$SERVER_KNOWN_HOSTS" ]; then
+            echo "::notice::Segreti del server non impostati: niente da fare."
+          else
+            install -d -m 700 ~/.ssh
+            install -m 600 /dev/null ~/.ssh/chiave
+            printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/chiave
+            printf '%s\n' "$SERVER_KNOWN_HOSTS" > ~/.ssh/known_hosts
+            echo "cosa=$COSA" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Copia della notte
+        if: steps.segreti.outputs.cosa == 'copia'
+        run: |
+          file=$(ssh -i ~/.ssh/chiave "$SERVER_USER@$SERVER_HOST" 'cd ~/scoutly && ./deploy/scoutly.sh copia')
+          scp -i ~/.ssh/chiave "$SERVER_USER@$SERVER_HOST:scoutly/$file" .
+      - if: steps.segreti.outputs.cosa == 'copia'
+        uses: actions/upload-artifact@v5
+        with:
+          name: copia-scoutly
+          path: scoutly-*.copia
+          retention-days: 30
+      - if: steps.segreti.outputs.cosa == 'link'
+        uses: actions/checkout@v5
+      - name: Link nuovi
+        if: steps.segreti.outputs.cosa == 'link'
+        run: |
+          node scripts/check.mjs
+          # «cat >» riscrive lo stesso file: il contenitore lo vede subito, senza riavviare niente.
+          ssh -i ~/.ssh/chiave "$SERVER_USER@$SERVER_HOST" 'cat > ~/scoutly/links.json' < links.json

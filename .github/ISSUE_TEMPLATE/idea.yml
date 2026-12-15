@@ -1,0 +1,16 @@
+name: Proponi un'idea
+description: Una funzione nuova o un miglioramento
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Che problema risolve
+      description: "Cosa fai oggi, cosa ti manca o ti fa perdere tempo."
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Come te la immagini
+      description: "Dove comparirebbe e cosa farebbe."

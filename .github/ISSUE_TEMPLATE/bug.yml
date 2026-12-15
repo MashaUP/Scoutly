@@ -1,0 +1,52 @@
+name: Segnala un problema
+description: Qualcosa in Scoutly non funziona come dovrebbe
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Non incollare** codici del bot, password, indirizzi email di altri o il file `.env`.
+        Il report di Scoutly non li contiene: puoi allegarlo qui sotto.
+  - type: input
+    id: versione
+    attributes:
+      label: Versione
+      description: "È in fondo a ogni pagina: «Scoutly x.y.z»."
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: dove
+    attributes:
+      label: Dove gira
+      options: ["Online", "Sul mio computer (Avvia-Scoutly)"]
+    validations:
+      required: true
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser
+      options: ["Chrome", "Brave", "Edge", "Firefox", "Safari", "Telefono", "Non riguarda la pagina (Telegram, email)"]
+    validations:
+      required: true
+  - type: textarea
+    id: cosa
+    attributes:
+      label: Cosa è successo
+      description: "Cosa ti aspettavi e cosa è successo invece. Se c'è un messaggio, copialo per intero."
+    validations:
+      required: true
+  - type: textarea
+    id: passi
+    attributes:
+      label: Come ripeterlo
+      placeholder: |
+        1. Apro…
+        2. Premo…
+        3. Compare…
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: "In fondo alla pagina premi «Copia il report» e incollalo qui."
+      render: json

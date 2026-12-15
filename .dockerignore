@@ -1,0 +1,9 @@
+**
+!package.json
+!package-lock.json
+!version.json
+!links.json
+!tsconfig.json
+!vite.config.ts
+!src
+!migrazioni

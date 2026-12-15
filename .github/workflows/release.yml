@@ -1,0 +1,127 @@
+# Quando pubblichi una release: controlla che il tag sia la versione, rifà le prove, allega Scoutly_GitHub.zip,
+# aggiorna il server (se ci sono i suoi segreti) e annuncia su Discord. Rilanciarlo sostituisce lo zip.
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag della release (es. v0.1.0)"
+        required: true
+      salta_test:
+        description: "Salta le prove"
+        type: boolean
+        default: false
+      aggiorna_server:
+        description: "Aggiorna anche il server"
+        type: boolean
+        default: true
+      annuncia_discord:
+        description: "Annuncia anche su Discord"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  pacchetto:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Tag nel formato vx.y.z
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Il tag $TAG non è nel formato vx.y.z"; exit 1; }
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Il tag è la versione del codice
+        run: npm run check
+      - name: Prove
+        if: ${{ !inputs.salta_test }}
+        run: |
+          npm test
+          npm run build
+          npx playwright-core install --with-deps chromium
+          npm run test:e2e
+      - name: Zip e SHA-256
+        run: npm run pacchetto
+      - name: Allega alla release (sostituisce quelli con lo stesso nome)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/Scoutly_GitHub.zip dist/Scoutly_GitHub.zip.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+
+  server:
+    needs: pacchetto
+    if: ${{ github.event_name == 'release' || inputs.aggiorna_server }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+      SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+    steps:
+      - id: segreti
+        run: |
+          if [ -z "$SERVER_HOST" ] || [ -z "$SERVER_USER" ] || [ -z "$SERVER_SSH_KEY" ] || [ -z "$SERVER_KNOWN_HOSTS" ]; then
+            echo "::warning::Segreti del server non impostati: il server non è stato aggiornato (docs/RELEASE.md)."
+          else echo "ci_sono=si" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.segreti.outputs.ci_sono == 'si'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - name: Copia i file e riavvia
+        if: steps.segreti.outputs.ci_sono == 'si'
+        run: |
+          install -d -m 700 ~/.ssh
+          install -m 600 /dev/null ~/.ssh/chiave
+          printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/chiave
+          printf '%s\n' "$SERVER_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          git archive --format=tar.gz -o scoutly.tgz HEAD
+          scp -i ~/.ssh/chiave scoutly.tgz "$SERVER_USER@$SERVER_HOST:scoutly.tgz"
+          # Si sostituiscono solo i file del repository: .env, dati e copie restano dove sono.
+          ssh -i ~/.ssh/chiave "$SERVER_USER@$SERVER_HOST" 'set -e; cd ~/scoutly; rm -rf src migrazioni deploy scripts; tar xzf ~/scoutly.tgz; rm ~/scoutly.tgz; ./deploy/scoutly.sh aggiorna'
+
+  discord:
+    needs: pacchetto
+    if: ${{ github.event_name == 'release' || inputs.annuncia_discord }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Annuncia su Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+            echo "::warning::Segreto DISCORD_WEBHOOK_URL non impostato: niente annuncio su Discord."
+            exit 0
+          fi
+          case "$DISCORD_WEBHOOK_URL" in
+            https://discord.com/api/webhooks/*|https://discordapp.com/api/webhooks/*|https://ptb.discord.com/api/webhooks/*|https://canary.discord.com/api/webhooks/*) ;;
+            *) echo "::error::DISCORD_WEBHOOK_URL non sembra l'indirizzo di un webhook di Discord."; exit 1 ;;
+          esac
+          # Il repository è privato: nell'annuncio niente link a GitHub, chi legge su Discord non potrebbe aprirlo.
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json name,body > release.json
+          jq -n --slurpfile r release.json --arg tag "$TAG" '
+            $r[0] as $r | { username: "Scoutly", allowed_mentions: { parse: [] }, embeds: [{
+              title: (($r.name // "") | if . == "" then "Scoutly \($tag)" else . end)[0:250],
+              description: (($r.body // "") | if length > 3500 then .[0:3500] + "…" else . end), color: 5650149 }] }' > discord.json
+          codice=$(curl -sS -o risposta.txt -w '%{http_code}' -H 'Content-Type: application/json' --data @discord.json "${DISCORD_WEBHOOK_URL%%\?*}?wait=true")
+          if [ "$codice" != "200" ] && [ "$codice" != "204" ]; then echo "::error::Discord ha risposto $codice: $(head -c 300 risposta.txt)"; exit 1; fi
+          echo "Annunciata su Discord" >> "$GITHUB_STEP_SUMMARY"

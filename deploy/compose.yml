@@ -1,0 +1,87 @@
+# Scoutly sul server: la pagina, il lavoro in sottofondo, il database e il certificato HTTPS.
+# Si usa con ./deploy/scoutly.sh, che passa il file .env giusto.
+name: scoutly
+
+x-app: &app
+  image: scoutly:adesso
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  restart: unless-stopped
+  depends_on:
+    db:
+      condition: service_healthy
+  # links.json si cambia senza rifare niente: per questo sta fuori dall'immagine.
+  volumes:
+    - ../links.json:/app/links.json:ro
+  networks: [dentro, fuori]
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: &registro
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+x-ambiente: &ambiente
+  SCOUTLY_MODO: server
+  SCOUTLY_URL: https://${SCOUTLY_DOMINIO:?manca in .env}
+  SCOUTLY_CHIAVE: ${SCOUTLY_CHIAVE:?manca in .env}
+  SCOUTLY_GESTORI: ${SCOUTLY_GESTORI:-}
+  SCOUTLY_CONTATTO: ${SCOUTLY_CONTATTO:-}
+  DATABASE_URL: postgres://scoutly:${DB_PASSWORD:?manca in .env}@db:5432/scoutly
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?manca in .env}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?manca in .env}
+  TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
+  GMAIL_INDIRIZZO: ${GMAIL_INDIRIZZO:-}
+  GMAIL_PASSWORD: ${GMAIL_PASSWORD:-}
+  VINTED_INTERVALLO_SEC: ${VINTED_INTERVALLO_SEC:-30}
+  VINTED_PAGINE_GIORNO: ${VINTED_PAGINE_GIORNO:-1000}
+
+services:
+  web:
+    <<: *app
+    environment: { <<: *ambiente, SCOUTLY_RUOLO: web }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/salute').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+
+  # Uno solo: due lettori insieme raddoppierebbero le richieste a Vinted.
+  lavoro:
+    <<: *app
+    environment: { <<: *ambiente, SCOUTLY_RUOLO: lavoro }
+    stop_grace_period: 15s
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: scoutly, POSTGRES_DB: scoutly, POSTGRES_PASSWORD: "${DB_PASSWORD:?manca in .env}" }
+    volumes: [dati:/var/lib/postgresql/data]
+    # Nessuna porta verso l'esterno: ci parlano solo web e lavoro.
+    networks: [dentro]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scoutly -d scoutly"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *registro
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment: { SCOUTLY_DOMINIO: "${SCOUTLY_DOMINIO:?manca in .env}" }
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, certificati:/data]
+    networks: [fuori]
+    depends_on: [web]
+    logging: *registro
+
+networks:
+  dentro: { internal: true }
+  fuori: {}
+
+volumes:
+  dati: {}
+  certificati: {}

@@ -1,0 +1,75 @@
+// Quello che serve a ogni modulo: configurazione, dati, orologio, segreti. Si passa a mano, niente variabili globali.
+
+import { join } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { Cassaforte } from './cifra.ts';
+import type { Config } from './config.ts';
+import { apriInterno, apriPostgres, migra, type Db } from './db.ts';
+import { scrivi, testoErrore } from './registro.ts';
+
+export type Contesto = {
+  cfg: Config;
+  db: Db;
+  cassaforte: Cassaforte;
+  versione: string;
+  ora: () => Date;
+  /** Segreti dei servizi: prima l'ambiente, poi quelli scritti dal gestore nell'interfaccia. */
+  servizi: () => Promise<Servizi>;
+  scordaServizi: () => void;
+};
+
+export type Servizi = { telegram: string | null; gmail: { indirizzo: string; password: string } | null };
+
+export async function creaContesto(cfg: Config, versione: string, opzioni: { db?: Db; ora?: () => Date } = {}): Promise<Contesto> {
+  let db = opzioni.db;
+  if (!db) {
+    if (cfg.database) db = await apriPostgres(cfg.database);
+    else {
+      await mkdir(cfg.dati, { recursive: true });
+      db = await apriInterno(join(cfg.dati, 'db'));
+    }
+  }
+  const nuove = await migra(db);
+  if (nuove.length) scrivi('info', 'db', `Migrazioni applicate: ${nuove.join(', ')}`);
+  const cassaforte = new Cassaforte(cfg.chiave);
+  const ora = opzioni.ora ?? ((): Date => new Date());
+  let memoria: { quando: number; valore: Servizi } | null = null;
+
+  const ctx: Contesto = {
+    cfg, db, cassaforte, versione, ora,
+    scordaServizi: () => { memoria = null; },
+    servizi: async () => {
+      if (memoria && Date.now() - memoria.quando < 15_000) return memoria.valore;
+      const telegram = cfg.telegram.token ?? (await leggiImpostazione(ctx, 'telegram_token'));
+      const indirizzo = cfg.gmail.indirizzo ?? (await leggiImpostazione(ctx, 'gmail_indirizzo'));
+      const password = cfg.gmail.password ?? (await leggiImpostazione(ctx, 'gmail_password'));
+      const valore: Servizi = { telegram, gmail: indirizzo && password ? { indirizzo, password } : null };
+      memoria = { quando: Date.now(), valore };
+      return valore;
+    },
+  };
+  return ctx;
+}
+
+export async function leggiImpostazione(ctx: Contesto, chiave: string): Promise<string | null> {
+  const r = await ctx.db.uno<{ valore: string; cifrato: boolean }>('select valore, cifrato from impostazioni where chiave = $1', [chiave]);
+  if (!r) return null;
+  return r.cifrato ? ctx.cassaforte.apri(r.valore) : r.valore;
+}
+
+export async function scriviImpostazione(ctx: Contesto, chiave: string, valore: string | null, cifrato = false): Promise<void> {
+  if (valore === null) {
+    await ctx.db.q('delete from impostazioni where chiave = $1', [chiave]);
+    return;
+  }
+  await ctx.db.q(`insert into impostazioni (chiave, valore, cifrato) values ($1, $2, $3)
+    on conflict (chiave) do update set valore = excluded.valore, cifrato = excluded.cifrato, quando = now()`,
+  [chiave, cifrato ? ctx.cassaforte.chiudi(valore) : valore, cifrato]);
+}
+
+/** Errore tecnico: nel registro e negli ultimi 200 del report diagnostico. */
+export async function annota(ctx: Contesto, dove: string, errore: unknown): Promise<void> {
+  const messaggio = testoErrore(errore);
+  scrivi('errore', dove, messaggio);
+  await ctx.db.q('insert into errori (dove, messaggio) values ($1, $2)', [dove, messaggio]).catch(() => {});
+}

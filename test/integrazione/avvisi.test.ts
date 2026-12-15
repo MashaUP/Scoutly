@@ -1,0 +1,315 @@
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import { mondo, spec, type Mondo } from '../aiuti.ts';
+import { ascolta, avanzaBozze } from '../../src/server/avvisi/bot.ts';
+import { aggiungiEmail, codiceTelegram, confermaCodice, confermaLink, disiscrivi, mandaConferma } from '../../src/server/avvisi/canali.ts';
+import { consegna } from '../../src/server/avvisi/coda.ts';
+import { escludiParola, nonCentra, salva } from '../../src/server/motore/azioni.ts';
+import { indirizzoPersonale, ricevi } from '../../src/server/motore/posta.ts';
+import { salvaRicerca } from '../../src/server/motore/ricerche.ts';
+
+const stati = async (m: Mondo): Promise<Record<string, number>> => Object.fromEntries((await m.db.q<{ stato: string; n: number }>('select stato, count(*)::int as n from avvisi group by 1')).map((r) => [r.stato, r.n]));
+
+describe('avvisi', () => {
+  let m: Mondo;
+  let u: string;
+  before(async () => { m = await mondo(); });
+  after(() => m.chiudi());
+  beforeEach(async () => {
+    await m.db.q('truncate utenti, piani, letture, annunci, rifiuti, errori restart identity cascade');
+    await m.db.q('delete from impostazioni where chiave = \'telegram_offset\'');
+    await m.db.q(`update fonti set stato = 'attiva', motivo = null, fino_a = null, errori_di_fila = 0, ultima_lettura = null`);
+    m.orologio.vai('2026-12-15T06:30:00Z');
+    m.vinted.annunci = [{ id: 1, titolo: 'Terrorscape', prezzo: 45 }];
+    m.vinted.richieste = []; m.telegram.chiamate = []; m.telegram.coda = []; m.telegram.errori = [];
+    m.posta.messaggi = []; m.posta.rifiuta = null;
+    u = await m.utente();
+  });
+
+  /** Una ricerca già avviata e `n` annunci nuovi al giro delle 8. */
+  async function nuovi(n: number, campi: Partial<Parameters<typeof salvaRicerca>[2]> = {}): Promise<string> {
+    const r = await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Terrorscape' }), ...campi });
+    await m.leggi();
+    for (let i = 0; i < n; i++) m.vinted.annunci.unshift({ id: 100 + i, titolo: `Terrorscape copia ${i}`, prezzo: 20 + i, foto: 'https://images1.vinted.net/t/x.webp' });
+    m.orologio.vai('2026-12-15T07:00:30Z');
+    await m.leggi();
+    return r;
+  }
+
+  it('email a più indirizzi: ognuno con il suo messaggio, nessuna a chi non ha confermato', async () => {
+    for (const a of ['io@prova.it', 'lui@prova.it', 'lei@prova.it']) await aggiungiEmail(m.ctx, u, a);
+    assert.equal(m.posta.messaggi.length, 3);
+    const ids = await m.db.q<{ id: string; indirizzo: string }>('select id, indirizzo from canali order by creato_il, indirizzo');
+    const codice = (a: string): string => m.posta.per(a)[0]!.text!.match(/Codice: (\d{6})/)![1]!;
+    for (const a of ['io@prova.it', 'lui@prova.it']) await confermaCodice(m.ctx, u, ids.find((x) => x.indirizzo === a)!.id, ` ${codice(a)} `);
+    await assert.rejects(confermaCodice(m.ctx, u, ids.find((x) => x.indirizzo === 'lei@prova.it')!.id, '000000'), /non è giusto/);
+    m.posta.messaggi = [];
+    await nuovi(3);
+    assert.equal(await consegna(m.ctx), 6);
+    assert.deepEqual(m.posta.messaggi.map((x) => x.a[0]).sort(), ['io@prova.it', 'lui@prova.it']);
+    const e = m.posta.per('io@prova.it')[0]!;
+    assert.equal(e.subject, '3 annunci nuovi: Terrorscape');
+    assert.match(String(e.html), /Terrorscape copia 2/);
+    assert.match(String(e.html), /scoutly\.prova\/a\//);
+    assert.match(JSON.stringify(e.headers.get('list')), /scoutly\.prova\/disiscrivi/);
+  });
+
+  it('il link di conferma e quello per dire basta funzionano senza accesso', async () => {
+    await aggiungiEmail(m.ctx, u, 'amica@prova.it');
+    const link = (t: string | undefined, dove: string): string => decodeURIComponent(t!.match(new RegExp(`${dove}/([\\w.-]+)`))![1]!);
+    const primo = link(m.posta.per('amica@prova.it')[0]!.text, 'conferma');
+    await assert.rejects(mandaConferma(m.ctx, u, (await m.db.uno<{ id: string }>('select id from canali'))!.id), /aspetta un minuto/);
+    m.orologio.avanti(2);
+    await mandaConferma(m.ctx, u, (await m.db.uno<{ id: string }>('select id from canali'))!.id);
+    await assert.rejects(confermaLink(m.ctx, primo), /più recente/);
+    assert.equal(await confermaLink(m.ctx, link(m.posta.per('amica@prova.it')[1]!.text, 'conferma')), 'amica@prova.it');
+    await assert.rejects(confermaLink(m.ctx, 'falso.biglietto'), /non è più valido/);
+    await nuovi(1);
+    await consegna(m.ctx);
+    await disiscrivi(m.ctx, link(m.posta.per('amica@prova.it').at(-1)!.text, 'disiscrivi'));
+    assert.equal((await m.db.uno<{ stato: string }>('select stato from canali'))!.stato, 'rifiutato');
+    const altra = await m.utente('Altra');
+    await assert.rejects(aggiungiEmail(m.ctx, altra, 'AMICA@prova.it'), /non ricevere/);
+  });
+
+  it('conferme: al massimo sei all\'ora, indirizzi sbagliati e doppioni rifiutati', async () => {
+    for (let i = 0; i < 6; i++) await aggiungiEmail(m.ctx, u, `a${i}@prova.it`);
+    await assert.rejects(aggiungiEmail(m.ctx, u, 'a7@prova.it'), /un'ora/);
+    for (const x of ['', 'ciao', 'a@b', 'a b@c.it', 'a@b.it>', '"x"@y.it']) await assert.rejects(aggiungiEmail(m.ctx, u, x), /non sembra giusto/);
+  });
+
+  it('un\'email sola per giro: aspetta che le altre ricerche siano lette', async () => {
+    await m.canale(u, 'email', 'io@prova.it');
+    await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Terrorscape' }) });
+    await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'HeroQuest' }) });
+    await m.leggi();
+    m.vinted.annunci.push({ id: 50, titolo: 'Terrorscape bis', prezzo: 10 }, { id: 51, titolo: 'HeroQuest', prezzo: 11 });
+    m.orologio.vai('2026-12-15T07:00:30Z');
+    await m.leggi(1);
+    assert.equal(await consegna(m.ctx), 0, 'manca ancora una ricerca');
+    await m.leggi();
+    m.orologio.avanti(2);
+    assert.equal(await consegna(m.ctx), 2);
+    assert.equal(m.posta.messaggi.length, 1);
+    assert.match(m.posta.messaggi[0]!.m.subject!, /^2 annunci nuovi: (?:HeroQuest, Terrorscape|Terrorscape, HeroQuest)$/);
+  });
+
+  it('tanti annunci insieme: cinque messaggi e un riepilogo', async () => {
+    await m.canale(u, 'telegram', '555');
+    await nuovi(12);
+    assert.equal(await consegna(m.ctx), 12);
+    assert.equal(m.telegram.di('sendPhoto').length, 5);
+    assert.equal(m.telegram.di('sendMessage').length, 1);
+    assert.match(String(m.telegram.ultimo('sendMessage').text), /Altri 7 annunci/);
+  });
+
+  it('ore di silenzio: Telegram aspetta la fine, l\'email no', async () => {
+    await m.db.q('update utenti set silenzio_da = 22, silenzio_a = 9');
+    await m.canale(u, 'telegram', '555');
+    await m.canale(u, 'email', 'io@prova.it');
+    await nuovi(1);
+    assert.equal(await consegna(m.ctx), 1);
+    assert.equal(m.posta.messaggi.length, 1);
+    m.orologio.vai('2026-12-15T08:00:10Z'); // le 9
+    assert.equal(await consegna(m.ctx), 1);
+    assert.equal(m.telegram.di('sendPhoto').length, 1);
+  });
+
+  it('se Telegram è giù riprova tre volte, poi l\'avviso resta segnato come fallito', async () => {
+    await m.canale(u, 'telegram', '555');
+    await nuovi(1);
+    for (let i = 0; i < 4; i++) { m.telegram.errori.push({ metodo: 'sendPhoto', codice: 502, descrizione: 'Bad Gateway' }); await consegna(m.ctx); m.orologio.avanti(30); }
+    assert.deepEqual(await stati(m), { fallito: 1 });
+    assert.equal(m.telegram.di('sendPhoto').length, 4);
+  });
+
+  it('Telegram dice di aspettare: si aspetta quanto dice', async () => {
+    await m.canale(u, 'telegram', '555');
+    await nuovi(1);
+    m.telegram.errori.push({ metodo: 'sendPhoto', codice: 429, descrizione: 'Too Many Requests', parametri: { retry_after: 40 } });
+    await consegna(m.ctx);
+    m.orologio.avanti(0.5);
+    assert.equal(await consegna(m.ctx), 0);
+    m.orologio.avanti(0.5);
+    assert.equal(await consegna(m.ctx), 1);
+  });
+
+  it('bot bloccato o foto sparita: il canale si segna guasto, la foto no', async () => {
+    const c = await m.canale(u, 'telegram', '555');
+    await nuovi(2);
+    m.telegram.errori.push({ metodo: 'sendPhoto', codice: 400, descrizione: 'Bad Request: wrong file identifier/HTTP URL specified' });
+    m.telegram.errori.push({ metodo: 'sendPhoto', codice: 403, descrizione: 'Forbidden: bot was blocked by the user' });
+    assert.equal(await consegna(m.ctx), 1, 'il primo è partito senza foto');
+    assert.equal(m.telegram.di('sendMessage').length, 1);
+    assert.equal((await m.db.uno<{ stato: string }>('select stato from canali where id = $1', [c]))!.stato, 'guasto');
+    assert.deepEqual(await stati(m), { inviato: 1, fallito: 1 });
+  });
+
+  it('una casella che rifiuta i messaggi non si riprova', async () => {
+    await m.canale(u, 'email', 'sparita@prova.it');
+    await nuovi(1);
+    m.posta.rifiuta = 550;
+    await consegna(m.ctx);
+    assert.deepEqual(await stati(m), { fallito: 1 });
+  });
+
+  it('un annuncio giusto per due ricerche: un avviso che le nomina tutte e due', async () => {
+    await m.canale(u, 'telegram', '555');
+    await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Terrorscape' }), titolo: 'Horror' });
+    await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'gioco tavolo' }), titolo: 'Giochi' });
+    await m.leggi();
+    m.vinted.annunci.push({ id: 60, titolo: 'Terrorscape gioco tavolo', prezzo: 10 });
+    m.orologio.vai('2026-12-15T07:00:30Z');
+    await m.leggi();
+    await consegna(m.ctx);
+    assert.equal(m.telegram.di('sendPhoto').length, 1);
+    assert.match(String(m.telegram.ultimo('sendPhoto').caption), /Giochi, Horror/);
+  });
+
+  it('i canali scelti per una ricerca sostituiscono quelli di serie', async () => {
+    await m.canale(u, 'telegram', '555');
+    const g = await m.canale(u, 'gruppo', '-100', { di_serie: false });
+    await nuovi(1, { canali: [g] });
+    await consegna(m.ctx);
+    assert.deepEqual(m.telegram.di('sendPhoto').map((c) => c.corpo.chat_id), ['-100']);
+  });
+
+  it('«non c\'entra»: propone la parola giusta, escludendola toglie gli altri e ferma gli avvisi in coda', async () => {
+    await m.canale(u, 'email', 'io@prova.it');
+    const r = await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Terrorscape', senzaAccessori: false }) });
+    await m.leggi();
+    m.vinted.annunci.push({ id: 70, titolo: 'Terrorscape maglietta nera', prezzo: 10 }, { id: 71, titolo: 'Terrorscape shirt', prezzo: 11 }, { id: 72, titolo: 'Terrorscape completo', prezzo: 50 });
+    m.orologio.vai('2026-12-15T07:00:30Z');
+    await m.leggi();
+    const id = async (t: string): Promise<string> => (await m.db.uno<{ id: string }>('select r.id from riscontri r join annunci a on a.id = r.annuncio_id where a.titolo = $1', [t]))!.id;
+    const p = await nonCentra(m.ctx, u, await id('Terrorscape maglietta nera'));
+    assert.equal(p.proposte[0]!.parola, 'maglietta');
+    assert.ok(p.proposte[0]!.anche.includes('shirt'));
+    const e = await escludiParola(m.ctx, u, await id('Terrorscape maglietta nera'), 'maglietta');
+    assert.equal(e.tolti, 2, 'toglie anche la versione inglese');
+    assert.equal(await consegna(m.ctx), 1);
+    assert.match(m.posta.messaggi[0]!.m.subject!, /Terrorscape completo/);
+    assert.deepEqual((await m.db.uno<{ spec: { escluse: string[] } }>('select spec from ricerche where id = $1', [r]))!.spec.escluse, ['maglietta']);
+    const altro = await m.utente('Altro');
+    await assert.rejects(nonCentra(m.ctx, altro, await id('Terrorscape completo')), /non è più/);
+    await assert.rejects(salva(m.ctx, altro, await id('Terrorscape completo'), true), /non è più/);
+    await assert.rejects(escludiParola(m.ctx, u, await id('Terrorscape completo'), 'inventata'), /non è nel titolo/);
+  });
+
+  // ── Bot ────────────────────────────────────────────────────────────────────────────────────────────────────
+  const bot = (): Promise<number> => ascolta(m.ctx, { attesaSec: 0 });
+
+  it('bot: collega, crea una ricerca dal messaggio con l\'anteprima, la attiva', async () => {
+    m.telegram.scrive('ciao');
+    await bot();
+    assert.match(String(m.telegram.ultimo('sendMessage').text), /collega prima/);
+    const c = await codiceTelegram(m.ctx, u, false);
+    assert.match(c.link, /^https:\/\/t\.me\/ScoutlyProvaBot\?start=/);
+    m.telegram.scrive(`/start ${c.codice}`);
+    m.telegram.scrive('/start codice-usato-o-falso');
+    await bot();
+    assert.deepEqual(m.telegram.di('sendMessage').slice(-2).map((x) => /Collegato|scaduto/.exec(String(x.corpo.text))?.[0]), ['Collegato', 'scaduto']);
+
+    m.vinted.annunci.push({ id: 2, titolo: 'Terrorscape scatola vuota', prezzo: 5 }, { id: 3, titolo: 'Terorscape gioco', prezzo: 30 }, { id: 4, titolo: 'Puzzle ~', prezzo: 3 });
+    m.vinted.cerca = function cerca(this: typeof m.vinted) { return this.annunci; };
+    m.telegram.scrive('terrorscape max 60');
+    await bot();
+    assert.match(String(m.telegram.ultimo('sendMessage').text), /Guardo su Vinted/);
+    await m.leggi();
+    await avanzaBozze(m.ctx);
+    const a = m.telegram.ultimo('editMessageText');
+    for (const riga of [/individuati: <b>3</, /precise: <b>1</, /parziali: <b>1</, /esclusi: <b>1</]) assert.match(String(a.text), riga);
+    const attiva = m.telegram.pulsanti(a)[0]!;
+    m.telegram.preme(attiva.callback_data!);
+    m.telegram.preme(attiva.callback_data!);
+    await bot();
+    const r = await m.db.q<{ titolo: string; spec: { prezzoA: number } }>('select titolo, spec from ricerche');
+    assert.deepEqual(r.map((x) => [x.titolo, x.spec.prezzoA]), [['terrorscape', 6000]], 'due tocchi, una ricerca');
+    assert.match(String(m.telegram.ultimo('editMessageText').text), /è attiva/);
+    // @ts-expect-error: si rimette il metodo della classe
+    delete m.vinted.cerca;
+  });
+
+  it('bot: salva, non c\'entra ed esclusione dai pulsanti dell\'avviso', async () => {
+    await m.canale(u, 'telegram', '555');
+    await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Terrorscape', senzaAccessori: false }) });
+    await m.leggi();
+    m.vinted.annunci.push({ id: 80, titolo: 'Terrorscape shirt', prezzo: 10 });
+    m.orologio.vai('2026-12-15T07:00:30Z');
+    await m.leggi();
+    await consegna(m.ctx);
+    const [, salvaP, noP] = m.telegram.pulsanti(m.telegram.ultimo('sendPhoto'));
+    m.telegram.preme(salvaP!.callback_data!, 1001);
+    await bot();
+    assert.equal((await m.db.uno<{ n: number }>('select count(*)::int as n from riscontri where salvato_il is not null'))!.n, 1);
+    m.telegram.preme(noP!.callback_data!, 1001);
+    await bot();
+    const proposte = m.telegram.pulsanti(m.telegram.ultimo('editMessageReplyMarkup'));
+    assert.equal(proposte[0]!.text, 'Escludi «shirt»');
+    // In un gruppo, o da un'altra persona, i pulsanti non fanno niente.
+    m.telegram.preme(proposte[0]!.callback_data!, 1001, { id: 555, type: 'private' }, { id: 999 });
+    await bot();
+    assert.match(String(m.telegram.ultimo('answerCallbackQuery').text), /solo chi ha collegato/);
+    m.telegram.preme(proposte[0]!.callback_data!, 1001);
+    await bot();
+    assert.deepEqual((await m.db.uno<{ spec: { escluse: string[] } }>('select spec from ricerche'))!.spec.escluse, ['shirt']);
+  });
+
+  it('bot nei gruppi: comanda solo chi l\'ha collegato, la ricerca avvisa solo lì', async () => {
+    const gruppo = { id: -100123, type: 'supergroup', title: 'Serata giochi' };
+    const c = await codiceTelegram(m.ctx, u, true);
+    m.telegram.scrive(`/start@ScoutlyProvaBot ${c.codice}`, gruppo);
+    m.telegram.scrive('/nuova HeroQuest', gruppo, { id: 42 });
+    await bot();
+    assert.equal(m.telegram.di('sendMessage').length, 1, 'all\'estraneo non risponde');
+    m.telegram.scrive('/nuova Terrorscape', gruppo);
+    await bot();
+    await m.leggi();
+    await avanzaBozze(m.ctx);
+    m.telegram.preme(m.telegram.pulsanti(m.telegram.ultimo('editMessageText'))[0]!.callback_data!, 1, gruppo);
+    await bot();
+    assert.deepEqual((await m.db.q<{ tipo: string }>('select c.tipo from ricerche_canali rc join canali c on c.id = rc.canale_id')).map((x) => x.tipo), ['gruppo']);
+    m.telegram.scrive('/ricerche', gruppo);
+    m.telegram.esce(gruppo);
+    await bot();
+    assert.match(String(m.telegram.ultimo('sendMessage').text), /🟢 Terrorscape/);
+    assert.equal((await m.db.uno<{ stato: string }>('select stato from canali'))!.stato, 'guasto');
+  });
+
+  // ── Subito ─────────────────────────────────────────────────────────────────────────────────────────────────
+  it('Subito: l\'email inoltrata si confronta con le ricerche, una volta sola, e solo per il suo destinatario', async () => {
+    await m.canale(u, 'telegram', '555');
+    await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Terrorscape', prezzoA: 6000, fonti: ['subito'] }) });
+    const codice = (await m.db.uno<{ indirizzo_subito: string }>('select indirizzo_subito from utenti where id = $1', [u]))!.indirizzo_subito;
+    const a = indirizzoPersonale('scoutly.prova@gmail.com', codice);
+    assert.match(a, /^scoutly\.prova\+[0-9a-f]{12}@gmail\.com$/);
+    // FORMA DEDOTTA: nessuna email vera di Subito è ancora stata vista.
+    const html = `<table><tr><td><a href="https://click.esempio.it/L0/https%3A%2F%2Fwww.subito.it%2Fhobby-collezionismo%2Fterrorscape-gioco-milano-555000111.htm%3Futm=1"><img src="x"></a>
+      <a href="https://click.esempio.it/L0/https%3A%2F%2Fwww.subito.it%2Fhobby-collezionismo%2Fterrorscape-gioco-milano-555000111.htm">Terrorscape gioco completo</a><br>45 € Milano (MI)</td></tr>
+      <tr><td><a href="https://www.subito.it/hobby-collezionismo/terrorscape-torino-555000222.htm">Terrorscape nuovo</a> 120 €<a href="https://www.subito.it/hobby-collezionismo/terrorscape-torino-555000222.htm">Vedi annuncio</a></td></tr></table>`;
+    const lettera = { idMessaggio: '<1@subito>', destinatari: `mario@gmail.com ${a}`, da: 'noreply@esempio.it', oggetto: 'Nuovi annunci', html, testo: '' };
+    assert.deepEqual(await ricevi(m.ctx, lettera), { tipo: 'annunci', quanti: 2 });
+    assert.equal((await ricevi(m.ctx, lettera))!.tipo, 'gia_letta');
+    const r = await m.db.q('select a.fonte, a.titolo, a.prezzo, a.url, r.esito from riscontri r join annunci a on a.id = r.annuncio_id order by a.id_esterno');
+    assert.deepEqual(r, [
+      { fonte: 'subito', titolo: 'Terrorscape gioco completo', prezzo: 4500, url: 'https://www.subito.it/hobby-collezionismo/terrorscape-gioco-milano-555000111.htm', esito: 'avviso' },
+      { fonte: 'subito', titolo: 'Terrorscape nuovo', prezzo: 12000, url: 'https://www.subito.it/hobby-collezionismo/terrorscape-torino-555000222.htm', esito: 'scartato' },
+    ]);
+    assert.equal(await consegna(m.ctx), 1);
+    assert.equal(m.telegram.pulsanti(m.telegram.ultimo('sendMessage'))[0]!.text, 'Apri su Subito');
+    assert.equal(m.vinted.letture.length, 0);
+    assert.equal(await ricevi(m.ctx, { ...lettera, idMessaggio: '<2@x>', destinatari: 'scoutly.prova+000000000000@gmail.com' }), null);
+    assert.equal(await ricevi(m.ctx, { ...lettera, idMessaggio: '<3@x>', destinatari: 'scoutly.prova@gmail.com' }), null);
+  });
+
+  it('Subito: conferma di inoltro di Gmail e messaggi che non si riconoscono', async () => {
+    const codice = (await m.db.uno<{ indirizzo_subito: string }>('select indirizzo_subito from utenti where id = $1', [u]))!.indirizzo_subito;
+    const a = `scoutly.prova+${codice}@gmail.com`;
+    await ricevi(m.ctx, { idMessaggio: '<g>', destinatari: a, da: 'forwarding-noreply@google.com', oggetto: '(#123456789) Conferma inoltro di Gmail - Ricevi posta da mario@gmail.com', html: '', testo: 'apri https://mail-settings.google.com/mail/vf-abc per confermare' });
+    await ricevi(m.ctx, { idMessaggio: '<h>', destinatari: a, da: 'forwarding-noreply@truffa.com', oggetto: '(#999999999) Conferma', html: '', testo: '' });
+    await ricevi(m.ctx, { idMessaggio: '<i>', destinatari: a, da: 'x@subito.it', oggetto: 'Novità', html: '<a href="https://www.subito.it/aiuto">Aiuto</a>', testo: '' });
+    assert.deepEqual(await m.db.q('select tipo, codice, collegamento from posta order by id'), [
+      { tipo: 'conferma', codice: '123456789', collegamento: 'https://mail-settings.google.com/mail/vf-abc' }, { tipo: 'estranea', codice: null, collegamento: null }, { tipo: 'non_riconosciuta', codice: null, collegamento: null },
+    ]);
+  });
+});

@@ -1,0 +1,11 @@
+{
+  "version": "0.1.0",
+  "date": "2026-12-15",
+  "notes": [
+    "Prima versione: ricerche su Vinted negli orari scelti, senza account, con anteprima prima di attivarle.",
+    "Avvisi su Telegram (anche in un gruppo), via email a più indirizzi e nel browser.",
+    "Ricerche create scrivendo al bot di Telegram o incollando un link di Vinted.",
+    "«Non c'entra» sotto ogni avviso: propone la parola da escludere.",
+    "Subito tramite i suoi avvisi email inoltrati (da completare con un'email vera)."
+  ]
+}

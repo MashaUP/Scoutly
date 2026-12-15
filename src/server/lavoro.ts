@@ -1,0 +1,59 @@
+// Il lavoro in sottofondo: un ciclo per compito, ognuno per conto suo. Se uno si inceppa gli altri continuano.
+
+import { setTimeout as aspetta } from 'node:timers/promises';
+import { annota, scriviImpostazione, type Contesto } from './contesto.ts';
+import { ascolta, avanzaBozze } from './avvisi/bot.ts';
+import { consegna } from './avvisi/coda.ts';
+import { ErroreTelegram, telegram } from './avvisi/telegram.ts';
+import { passo, recuperaInterrotte } from './motore/lettore.ts';
+import { controllaPosta } from './motore/posta.ts';
+import { pulisci } from './motore/pulizia.ts';
+import { scrivi } from './registro.ts';
+
+type Compito = { nome: string; ogniMs: number; fai: (segnale: AbortSignal) => Promise<unknown> };
+
+export function avviaLavoro(ctx: Contesto): { ferma: () => Promise<void> } {
+  const stop = new AbortController();
+  let tokenPronto: string | null = null;
+
+  const compiti: Compito[] = [
+    { nome: 'lettore', ogniMs: 1000, fai: () => passo(ctx) },
+    { nome: 'consegna', ogniMs: 2000, fai: async () => { await avanzaBozze(ctx); await consegna(ctx); } },
+    { nome: 'telegram', ogniMs: 500, fai: async (segnale) => {
+      const { telegram: token } = await ctx.servizi();
+      if (!token) { await aspetta(15_000, undefined, { signal: segnale }); return; }
+      if (tokenPronto !== token) {
+        // Se il bot aveva un webhook, getUpdates non funzionerebbe.
+        await telegram(ctx, 'deleteWebhook', {});
+        await telegram(ctx, 'setMyCommands', { commands: [{ command: 'nuova', description: 'Crea una ricerca' }, { command: 'ricerche', description: 'Le tue ricerche' }, { command: 'aiuto', description: 'Come si usa' }] });
+        tokenPronto = token;
+      }
+      await ascolta(ctx, { segnale });
+    } },
+    { nome: 'posta', ogniMs: 120_000, fai: () => controllaPosta(ctx) },
+    { nome: 'interrotte', ogniMs: 60_000, fai: () => recuperaInterrotte(ctx) },
+    { nome: 'pulizia', ogniMs: 3600_000, fai: () => pulisci(ctx) },
+    { nome: 'battito', ogniMs: 20_000, fai: () => scriviImpostazione(ctx, 'battito', ctx.ora().toISOString()) },
+  ];
+
+  const ciclo = async (c: Compito): Promise<void> => {
+    let errori = 0;
+    while (!stop.signal.aborted) {
+      let pausa = c.ogniMs;
+      try { await c.fai(stop.signal); errori = 0; } catch (e) {
+        if (stop.signal.aborted) return;
+        errori++;
+        // Lo stesso guasto non riempie il registro: si scrive la prima volta, poi ogni tanto.
+        if (errori === 1 || errori % 20 === 0) await annota(ctx, c.nome, e);
+        pausa = Math.min(300_000, Math.max(c.ogniMs, 2000) * 2 ** Math.min(errori, 8));
+        if (e instanceof ErroreTelegram && e.codice === 401) { tokenPronto = null; pausa = 300_000; }
+      }
+      await aspetta(pausa, undefined, { signal: stop.signal }).catch(() => {});
+    }
+  };
+  // All'avvio nessuna lettura può essere davvero in corso: quelle segnate così si sono interrotte.
+  const corse = recuperaInterrotte(ctx, true).then(() => Promise.all(compiti.map(ciclo)));
+  corse.catch((e) => annota(ctx, 'lavoro', e));
+  scrivi('info', 'lavoro', 'Avviato');
+  return { ferma: async () => { stop.abort(); await Promise.race([corse.catch(() => {}), aspetta(8000)]); } };
+}

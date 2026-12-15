@@ -1,0 +1,57 @@
+{
+  "name": "scoutly",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Scoutly: cerca una volta sola, controlla lui. Ricerche passive sui marketplace dell'usato con avvisi.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "avvia": "node src/server/avvio.ts",
+    "start": "node src/server/avvio.ts",
+    "sviluppo": "vite",
+    "build": "vite build",
+    "check": "node scripts/check.mjs",
+    "tipi": "tsc --noEmit",
+    "lint": "eslint .",
+    "unita": "node --test --test-reporter=spec \"test/unita/**/*.test.ts\"",
+    "integrazione": "node --test --test-concurrency=2 --test-reporter=spec \"test/integrazione/**/*.test.ts\"",
+    "test": "npm run check && npm run lint && npm run tipi && npm run unita && npm run integrazione",
+    "test:e2e": "node --test --test-concurrency=1 --test-reporter=spec \"test/e2e/**/*.test.ts\"",
+    "prova:vinted": "node scripts/prova-vinted.ts",
+    "pacchetto": "node scripts/pacchetto.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@hono/node-server": "2.1.13",
+    "hono": "5.0.3",
+    "imapflow": "2.15.0",
+    "mailparser": "3.15.5",
+    "nodemailer": "10.6.7",
+    "pg": "8.23.1",
+    "web-push": "4.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@fontsource-variable/figtree": "5.3.1",
+    "@types/mailparser": "3.10.0",
+    "@types/node": "24.19.5",
+    "@types/nodemailer": "8.0.2",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@types/web-push": "3.6.4",
+    "@vitejs/plugin-react": "6.3.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "lucide-react": "1.92.0",
+    "playwright-core": "1.66.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "smtp-server": "3.21.12",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "vite": "8.4.4"
+  }
+}

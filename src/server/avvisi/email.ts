@@ -1,0 +1,44 @@
+// Email da un Gmail dedicato, con password per le app. Un servizio di invio diverso cambia solo questo file.
+
+import nodemailer, { type Transporter } from 'nodemailer';
+import type { Contesto } from '../contesto.ts';
+
+export type Messaggio = { a: string; oggetto: string; testo: string; html: string; disiscrivi?: string | null };
+
+let posta: { chiave: string; t: Transporter } | null = null;
+
+async function trasporto(ctx: Contesto, prova?: { indirizzo: string; password: string }): Promise<{ t: Transporter; da: string }> {
+  const g = prova ?? (await ctx.servizi()).gmail;
+  if (!g) throw new Error('La posta non è configurata');
+  const { host, porta, tls } = ctx.cfg.gmail.smtp;
+  const crea = (): Transporter => nodemailer.createTransport({
+    host, port: porta, secure: tls, ignoreTLS: !tls, auth: tls ? { user: g.indirizzo, pass: g.password } : undefined,
+    connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000, disableFileAccess: true, disableUrlAccess: true,
+  });
+  if (prova) return { t: crea(), da: g.indirizzo };
+  const chiave = `${host}:${porta}:${g.indirizzo}:${g.password}`;
+  if (posta?.chiave !== chiave) { posta?.t.close(); posta = { chiave, t: crea() }; }
+  return { t: posta.t, da: g.indirizzo };
+}
+
+export async function spedisci(ctx: Contesto, m: Messaggio): Promise<string> {
+  const { t, da } = await trasporto(ctx);
+  const sicuro = m.disiscrivi?.startsWith('https://') ? m.disiscrivi : null;
+  const r = await t.sendMail({
+    from: { name: 'Scoutly', address: da }, to: m.a, subject: m.oggetto, text: m.testo, html: m.html,
+    headers: { 'Auto-Submitted': 'auto-generated', ...(sicuro ? { 'List-Unsubscribe': `<${sicuro}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : {}) },
+  }) as { messageId: string };
+  return r.messageId;
+}
+
+/** Controlla indirizzo e password prima di salvarli. */
+export async function provaPosta(ctx: Contesto, indirizzo: string, password: string): Promise<void> {
+  const { t } = await trasporto(ctx, { indirizzo, password });
+  try { await t.verify(); } finally { t.close(); }
+}
+
+/** Errori che non passano riprovando: indirizzo inesistente, casella rifiutata. */
+export const rifiutoDefinitivo = (e: unknown): boolean => {
+  const c = (e as { responseCode?: number }).responseCode;
+  return typeof c === 'number' && [510, 511, 512, 550, 551, 553].includes(c);
+};

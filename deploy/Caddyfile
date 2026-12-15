@@ -1,0 +1,5 @@
+# Certificato HTTPS automatico. Gli accessi non si registrano: Scoutly non tiene traccia di chi visita la pagina.
+{$SCOUTLY_DOMINIO} {
+	encode zstd gzip
+	reverse_proxy web:3100
+}

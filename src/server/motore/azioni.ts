@@ -1,0 +1,61 @@
+// Quello che una persona può fare con un annuncio trovato: salvarlo, o dire «non c'entra» e insegnare una parola.
+
+import { parolePerEscludere } from '../../condiviso/confronto.ts';
+import { famiglia } from '../../condiviso/lessico.ts';
+import { contieneEspressione, elenco, parole } from '../../condiviso/testo.ts';
+import type { Spec } from '../../condiviso/tipi.ts';
+import type { Contesto } from '../contesto.ts';
+import { ErroreRichiesta } from './ricerche.ts';
+import { rigiudica } from './valuta.ts';
+
+type Trovato = { id: string; ricerca_id: string; annuncio_id: string; titolo: string; ricerca: string; spec: Spec; non_centra_il: Date | null; salvato_il: Date | null };
+
+export async function trovato(ctx: Contesto, utenteId: string | null, id: string): Promise<Trovato> {
+  const r = /^[0-9a-f-]{36}$/i.test(id) ? await ctx.db.uno<Trovato>(`select r.id, r.ricerca_id, r.annuncio_id, r.non_centra_il, r.salvato_il, a.titolo, s.titolo as ricerca, s.spec from riscontri r join annunci a on a.id = r.annuncio_id join ricerche s on s.id = r.ricerca_id
+    where r.id = $1 and ($2::uuid is null or r.utente_id = $2)`, [id, utenteId]) : null;
+  if (!r) throw new ErroreRichiesta('Questo annuncio non è più nell\'elenco.', 404);
+  return r;
+}
+
+export async function salva(ctx: Contesto, utenteId: string, id: string, si: boolean): Promise<void> {
+  const r = await trovato(ctx, utenteId, id);
+  await ctx.db.q('update riscontri set salvato_il = $2, non_centra_il = case when $2::timestamptz is null then non_centra_il else null end where id = $1', [r.id, si ? ctx.ora() : null]);
+}
+
+export type Proposta = { parola: string; evita: number; anche: string[] };
+
+/** Segna «non c'entra» e propone le parole che avrebbero evitato questo avviso. */
+export async function nonCentra(ctx: Contesto, utenteId: string | null, id: string): Promise<{ titolo: string; ricerca: string; proposte: Proposta[] }> {
+  const r = await trovato(ctx, utenteId, id);
+  await ctx.db.q('update riscontri set non_centra_il = coalesce(non_centra_il, $2), salvato_il = null, visto_il = coalesce(visto_il, $2) where id = $1', [r.id, ctx.ora()]);
+  const altri = await ctx.db.q<{ titolo: string; no: boolean; si: boolean }>(`select a.titolo, r.non_centra_il is not null as no, (r.salvato_il is not null or (r.esito = 'avviso' and r.non_centra_il is null)) as si
+    from riscontri r join annunci a on a.id = r.annuncio_id where r.ricerca_id = $1 and not a.svuotato order by r.trovato_il desc limit 300`, [r.ricerca_id]);
+  const proposte = parolePerEscludere(r.spec, r.titolo, altri.filter((x) => x.si).map((x) => x.titolo), altri.filter((x) => x.no).map((x) => x.titolo));
+  return { titolo: r.titolo, ricerca: r.ricerca, proposte: proposte.map((p) => ({ ...p, anche: famiglia(p.parola) })) };
+}
+
+export async function annullaNonCentra(ctx: Contesto, utenteId: string | null, id: string): Promise<void> {
+  const r = await trovato(ctx, utenteId, id);
+  await ctx.db.q('update riscontri set non_centra_il = null where id = $1', [r.id]);
+}
+
+/** Aggiunge una parola esclusa alla ricerca e giudica da capo quello che c'è già. Dice quanti annunci ha tolto. */
+export async function escludiParola(ctx: Contesto, utenteId: string | null, id: string, parola: string): Promise<{ tolti: number; parola: string }> {
+  const r = await trovato(ctx, utenteId, id);
+  const [pulita] = elenco(parola.slice(0, 60));
+  if (!pulita) throw new ErroreRichiesta('Scegli una parola.');
+  if (!contieneEspressione(parole(r.titolo), pulita)) throw new ErroreRichiesta(`«${pulita}» non è nel titolo di questo annuncio.`);
+  return ctx.db.tx(async (t) => {
+    const s = (await t.uno<{ spec: Spec }>('select spec from ricerche where id = $1 for update', [r.ricerca_id]))!.spec;
+    const escluse = elenco([...s.escluse, pulita]);
+    const nuova: Spec = { ...s, escluse };
+    await t.q('update ricerche set spec = $2, modificata_il = $3 where id = $1', [r.ricerca_id, JSON.stringify(nuova), ctx.ora()]);
+    await t.q('update riscontri set parola_esclusa = $2 where id = $1', [r.id, pulita]);
+    const prima = (await t.uno<{ n: number }>(`select count(*)::int as n from riscontri where ricerca_id = $1 and esito <> 'scartato'`, [r.ricerca_id]))!.n;
+    await rigiudica(t, r.ricerca_id, nuova);
+    const dopo = (await t.uno<{ n: number }>(`select count(*)::int as n from riscontri where ricerca_id = $1 and esito <> 'scartato'`, [r.ricerca_id]))!.n;
+    // Gli avvisi non ancora partiti per annunci ora esclusi non partono più.
+    await t.q(`update avvisi v set stato = 'annullato' where v.stato = 'in_attesa' and v.ricerche = array[$1]::uuid[] and exists (select 1 from riscontri x where x.ricerca_id = $1 and x.annuncio_id = v.annuncio_id and x.esito = 'scartato')`, [r.ricerca_id]);
+    return { tolti: prima - dopo, parola: pulita };
+  });
+}
