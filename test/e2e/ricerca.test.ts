@@ -159,8 +159,17 @@ describe('Una ricerca dall\'inizio alla fine', () => {
     const f = pagina.getByRole('dialog', { name: 'Modifica la ricerca' });
     assert.deepEqual(await f.locator('.altre .parola').allTextContents(), ['espansione', 'artbook']);
     await f.getByLabel('Prezzo massimo').fill('45,50');
+    await f.getByText('Alle 8:00, 13:00, 18:00 e 22:00.').waitFor();
+    await f.getByLabel('Ogni quanto').selectOption({ label: 'Personalizza…' });
+    await f.getByLabel('Minuti tra uno sguardo e l\'altro').fill('2');
+    assert.equal(await f.getByRole('button', { name: 'Salva senza anteprima' }).count(), 0, 'un intervallo sbagliato non si salva');
+    await f.getByLabel('Minuti tra uno sguardo e l\'altro').fill('10');
+    await f.getByText('Ogni 10 minuti, dalle 8:00 alle 8:50').waitFor();
+    await foto(pagina, 'modulo-intervallo');
     await f.getByRole('button', { name: 'Salva senza anteprima' }).click();
     await pagina.getByText('fino a 45,50 €').waitFor();
+    await pagina.getByText('Ogni 10 minuti, dalle 8:00 alle 8:50').waitFor();
+    assert.deepEqual(await p.db.uno('select intervallo, orari from ricerche'), { intervallo: 10, orari: null });
     await pagina.getByRole('button', { name: 'Elimina' }).click();
     await pagina.getByRole('dialog').getByRole('button', { name: 'Elimina' }).click();
     await pagina.getByText('Ancora nessuna ricerca').waitFor();

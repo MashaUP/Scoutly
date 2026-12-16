@@ -13,7 +13,7 @@ import { annullaNonCentra, escludiParola, nonCentra, salva, trovato } from '../m
 import { FUSO_SERVER, pagineOggi, riprendiFonte, statoFonte } from '../motore/fonti.ts';
 import { attesa } from '../motore/lettore.ts';
 import { indirizzoPersonale } from '../motore/posta.ts';
-import { ErroreRichiesta, cambiaStato, chiediAnteprima, controllaOrari, controllaSpec, eliminaRicerca, giriAlGiorno, pianiAttivi, ripianifica, salvaRicerca } from '../motore/ricerche.ts';
+import { ErroreRichiesta, cambiaStato, chiediAnteprima, controllaIntervallo, controllaOrari, controllaSpec, eliminaRicerca, ripianifica, ritmo, salvaRicerca } from '../motore/ricerche.ts';
 import type { PaginaSalvata } from '../motore/valuta.ts';
 import { esci, serveUtente, soloGestore, type Utente, type Variabili } from './accesso.ts';
 import { analytics, dashboard, eVista, leggiSegno, marketplace, ricerche, trovati, unTrovato } from './dati.ts';
@@ -43,7 +43,7 @@ export function creaApi(ctx: Contesto): Hono<Variabili> {
     const s = await ctx.servizi();
     const n = await ctx.db.uno<{ nuovi: number }>(`select count(distinct annuncio_id)::int as nuovi from riscontri where utente_id = $1 and esito = 'avviso' and not iniziale and visto_il is null and non_centra_il is null`, [u.id]);
     return c.json({
-      nome: u.nome, email: ctx.cfg.modo === 'casa' ? null : u.email, gestore: u.ruolo === 'gestore', modo: ctx.cfg.modo, versione: ctx.versione, fuso: u.fuso, orari: u.orari, silenzioDa: u.silenzio_da, silenzioA: u.silenzio_a, nuovi: n!.nuovi,
+      nome: u.nome, email: ctx.cfg.modo === 'casa' ? null : u.email, gestore: u.ruolo === 'gestore', modo: ctx.cfg.modo, versione: ctx.versione, fuso: u.fuso, orari: u.orari, intervallo: u.intervallo, silenzioDa: u.silenzio_da, silenzioA: u.silenzio_a, nuovi: n!.nuovi,
       servizi: { telegram: s.telegram !== null, email: s.gmail !== null }, push: (await chiaviPush(ctx)).pubblica,
     });
   });
@@ -51,9 +51,10 @@ export function creaApi(ctx: Contesto): Hono<Variabili> {
     const u = c.get('utente');
     const b = await corpo(c);
     const orari = 'orari' in b ? controllaOrari(b.orari) : u.orari;
+    const intervallo = 'intervallo' in b ? controllaIntervallo(b.intervallo) : u.intervallo;
     const fuso = typeof b.fuso === 'string' && fusoValido(b.fuso) ? b.fuso : u.fuso;
     const ora = (v: unknown, prima: number | null): number | null => (v === undefined ? prima : v === null ? null : Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 23 ? (v as number) : prima);
-    await ctx.db.q('update utenti set nome = $2, orari = $3, fuso = $4, silenzio_da = $5, silenzio_a = $6 where id = $1', [u.id, 'nome' in b ? testo(b.nome, 80).trim() : u.nome, orari, fuso, ora(b.silenzioDa, u.silenzio_da), ora(b.silenzioA, u.silenzio_a)]);
+    await ctx.db.q('update utenti set nome = $2, orari = $3, fuso = $4, silenzio_da = $5, silenzio_a = $6, intervallo = $7 where id = $1', [u.id, 'nome' in b ? testo(b.nome, 80).trim() : u.nome, orari, fuso, ora(b.silenzioDa, u.silenzio_da), ora(b.silenzioA, u.silenzio_a), intervallo]);
     await ripianifica(ctx, u.id);
     return c.json({ ok: true });
   });
@@ -62,8 +63,8 @@ export function creaApi(ctx: Contesto): Hono<Variabili> {
     const q = (sql: string): Promise<object[]> => ctx.db.q(sql, [id]);
     const dati = {
       formato: 'scoutly-dati', schema: 1, quando: ctx.ora().toISOString(),
-      utente: (await q('select email, nome, fuso, orari, silenzio_da, silenzio_a, creato_il from utenti where id = $1'))[0],
-      ricerche: await q('select titolo, spec, stato, orari, creata_il, scade_il from ricerche where utente_id = $1 order by creata_il'),
+      utente: (await q('select email, nome, fuso, orari, intervallo, silenzio_da, silenzio_a, creato_il from utenti where id = $1'))[0],
+      ricerche: await q('select titolo, spec, stato, orari, intervallo, creata_il, scade_il from ricerche where utente_id = $1 order by creata_il'),
       canali: await q(`select tipo, etichetta, case when tipo = 'email' then indirizzo end as indirizzo, stato, creato_il from canali where utente_id = $1`),
       trovati: await q(`select a.fonte, a.titolo, a.url, a.prezzo, a.valuta, r.esito, r.punti, r.motivi, r.trovato_il, r.salvato_il, r.non_centra_il from riscontri r join annunci a on a.id = r.annuncio_id where r.utente_id = $1 and not a.svuotato order by r.trovato_il`),
     };
@@ -88,10 +89,9 @@ export function creaApi(ctx: Contesto): Hono<Variabili> {
     const u = c.get('utente');
     const diario = await ctx.db.q(`select distinct l.id, l.finita_il as quando, l.stato, l.quanti, l.nuovi, l.errore, l.durata_ms as durata, (select string_agg(distinct s.titolo, ', ') from ricerche_piani x join ricerche s on s.id = x.ricerca_id where x.piano_id = l.piano_id and s.utente_id = $1) as ricerca
       from letture l join ricerche_piani rp on rp.piano_id = l.piano_id join ricerche r on r.id = rp.ricerca_id where r.utente_id = $1 and l.finita_il is not null and l.stato in ('riuscita', 'fallita') order by l.finita_il desc limit 20`, [u.id]);
-    const piani = await pianiAttivi(ctx.db);
     const s = await ctx.servizi();
     return c.json({
-      voci: await marketplace(ctx, u), diario, ritmo: { intervalloSec: ctx.cfg.vinted.intervalloSec, pagineGiorno: ctx.cfg.vinted.pagineGiorno, oggi: await pagineOggi(ctx, 'vinted'), ricerche: piani, giri: giriAlGiorno(piani, ctx.cfg.vinted.pagineGiorno) },
+      voci: await marketplace(ctx, u), diario, ritmo: { intervalloSec: ctx.cfg.vinted.intervalloSec, pagineGiorno: ctx.cfg.vinted.pagineGiorno, oggi: await pagineOggi(ctx, 'vinted'), ...(await ritmo(ctx.db, ctx.cfg.vinted.pagineGiorno)) },
       subito: {
         indirizzo: s.gmail ? indirizzoPersonale(s.gmail.indirizzo, u.indirizzo_subito) : null,
         posta: await ctx.db.q(`select ricevuta_il as quando, tipo, quanti, codice, collegamento, diagnosi from posta where utente_id = $1 order by ricevuta_il desc limit 10`, [u.id]),
@@ -151,6 +151,7 @@ export function creaApi(ctx: Contesto): Hono<Variabili> {
     const scade = typeof b.scadeIl === 'string' && !Number.isNaN(Date.parse(b.scadeIl)) ? new Date(b.scadeIl) : null;
     return {
       spec: controllaSpec(b.spec), titolo: testo(b.titolo, 120), orari: b.orari === null || b.orari === undefined ? null : controllaOrari(b.orari),
+      intervallo: b.intervallo === null || b.intervallo === undefined ? null : controllaIntervallo(b.intervallo),
       canali: Array.isArray(b.canali) ? b.canali.filter((x): x is string => typeof x === 'string').slice(0, 50).map(uuid) : null, scadeIl: scade,
     };
   };

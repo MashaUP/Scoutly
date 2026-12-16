@@ -8,7 +8,7 @@ Versione attuale e novità: [CHANGELOG.md](CHANGELOG.md). Repository privato, pa
 
 ## Cosa fa
 
-- **Cerca su Vinted da solo**, senza account e senza estensioni, nelle fasce orarie che scegli (di serie 8, 13, 18 e 22).
+- **Cerca su Vinted da solo**, senza account e senza estensioni, nelle ore che scegli (di serie 8, 13, 18 e 22) e ogni quanti minuti vuoi, da 5 a 240.
 - **Anteprima prima di attivare:** vedi quali annunci ti avrebbe segnalato e quali no, con il motivo. Ritocchi le regole e i numeri cambiano subito.
 - **Capisce i titoli:** nomi in più lingue, errori di scrittura, scatole vuote, ricambi, accessori, espansioni, chi cerca invece di vendere.
 - **Avvisa dove vuoi:** Telegram, gruppi Telegram, quanti indirizzi email vuoi (ognuno confermato), browser.
@@ -61,7 +61,7 @@ La forma delle email di Subito non è ancora stata vista dal vero: se compare «
 | «Vinted è in pausa, riprende domani» | Vinted ha rifiutato una lettura | Niente: Scoutly si ferma e riparte il mattino dopo. Dopo tre stop in sette giorni riparte solo a mano |
 | «Riparte solo a mano» | Tre stop in sette giorni | Apri Vinted dallo stesso collegamento. Se si vede, **Gestione > Riprendi adesso** |
 | «Non sta guardando» | Il lavoro in sottofondo è fermo | A casa: chiudi e riapri Scoutly. Sul server: `./deploy/scoutly.sh stato` |
-| «Qualcuno potrebbe essermi sfuggito» | Escono più annunci di quanti ne stanno in una pagina | Aggiungi una fascia oraria o rendi la ricerca più precisa |
+| «Qualcuno potrebbe essermi sfuggito» | Escono più annunci di quanti ne stanno in una pagina | Guarda più spesso o rendi la ricerca più precisa |
 | Su Brave le notifiche non partono | Brave tiene spento il servizio di Google per i messaggi push | Impostazioni di Brave, Privacy e sicurezza: accendilo e riprova |
 | Su iPhone non ci sono le notifiche | Servono dall'icona, non da Safari | Condividi > Aggiungi alla schermata Home, poi apri da lì |
 
@@ -71,7 +71,8 @@ Per segnalare un problema premi **Copia il report** in fondo alla pagina: contie
 
 - Le condizioni d'uso di Vinted vietano i programmi esterni senza permesso. Scoutly legge piano (30 secondi tra una pagina e l'altra, al massimo 1.000 al giorno in tutto), si presenta con il suo nome e si ferma al primo rifiuto, ma il rischio resta. Dettagli in [docs/SITE_NOTES.md](docs/SITE_NOTES.md).
 - Un annuncio può sfuggire, essere già venduto o descritto male. I prezzi sono quelli chiesti, non quelli di vendita.
-- Nessun limite di ricerche o di indirizzi. Se le ricerche diventano tante, ognuna si guarda meno volte al giorno: lo dice la pagina Orari.
+- Nessun limite di ricerche o di indirizzi. Se tutte insieme chiedono più di 950 letture al giorno, le più fitte rallentano: lo dice la pagina Orari.
+- Guardare spesso aumenta il rischio che Vinted rifiuti. Sotto i 15 minuti la pagina te lo ricorda.
 
 ## Per chi sviluppa
 

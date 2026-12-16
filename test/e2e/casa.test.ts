@@ -82,9 +82,9 @@ describe('A casa', () => {
   it('se il server è più nuovo della pagina, lo dice', async () => {
     await pagina.getByRole('button', { name: 'Cerca aggiornamento' }).click();
     await pagina.getByText('Hai già l\'ultima').waitFor();
-    await pagina.route('**/version.json', (r) => r.fulfill({ json: { version: '0.2.0', date: '2026-12-20', notes: ['Arriva eBay'] } }));
+    await pagina.route('**/version.json', (r) => r.fulfill({ json: { version: '99.0.0', date: '2026-12-20', notes: ['Arriva eBay'] } }));
     await pagina.getByRole('button', { name: 'Hai già l\'ultima' }).click();
-    await pagina.getByText('C\'è la 0.2.0: Arriva eBay').waitFor();
+    await pagina.getByText('C\'è la 99.0.0: Arriva eBay').waitFor();
   });
 
   it('un altro sito non può usare Scoutly di casa', async () => {

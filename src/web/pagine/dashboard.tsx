@@ -91,7 +91,7 @@ export function Dashboard({ io, nuova }: { io: Io; nuova: (p?: Partial<Spec>) =>
       {/* Chi ha appena iniziato vede da dove partire, non una fila di zeri. */}
       {vuota ? <div className="griglia-due"><Passi d={d} io={io} nuova={() => nuova()} />{market}</div> : <>
       <div className="numeroni">
-        <Numero a="/ricerche" icona={Search} tono="viola" nome="Ricerche attive" n={n.ricercheAttive} sotto={n.ricercheInPausa ? `${n.ricercheInPausa} in pausa` : n.ricercheAttive ? `${d.giri >= 24 ? 'a ogni fascia oraria' : `fino a ${d.giri} volte al giorno`}` : 'creane una'} />
+        <Numero a="/ricerche" icona={Search} tono="viola" nome="Ricerche attive" n={n.ricercheAttive} sotto={n.ricercheInPausa ? `${n.ricercheInPausa} in pausa` : n.ricercheAttive ? `${d.giri === null ? 'negli orari scelti' : `fino a ${d.giri} volte al giorno`}` : 'creane una'} />
         <Numero a="/alert?vista=nuovi" icona={Bell} tono="verde" nome="Alert nuovi" n={n.alertNuovi} sotto={n.alertSettimana ? `${n.alertSettimana} questa settimana` : 'nessuno questa settimana'} />
         <Numero a="/alert" icona={ChartColumn} tono="azzurro" nome="Prodotti trovati" n={n.trovati} sotto={questa(n.trovatiSettimana)} />
         <Numero a="/preferiti" icona={Heart} tono="ambra" nome="Preferiti" n={n.preferiti} sotto={questa(n.preferitiSettimana)} />

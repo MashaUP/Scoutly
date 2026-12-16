@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { Attesa, Bottone, Campo, Finestra, Guasto, Interruttore, Linguette, Testo, useAzione, useMessaggi } from '../componenti/base.tsx';
 import { Canali } from '../componenti/canali.tsx';
 import { esci, Testata } from '../componenti/cornice.tsx';
-import { Orari } from '../componenti/orari.tsx';
+import { Intervallo, Orari, Riepilogo } from '../componenti/orari.tsx';
 import { CercaAggiornamento, copiaReport, useLink, VERSIONE } from '../componenti/piede.tsx';
 import { fa, quanti, tra } from '../date.ts';
 import { usePercorso, Vai, vai } from '../percorso.tsx';
@@ -47,13 +47,17 @@ function Avvisi({ io }: { io: Io }) {
 function QuandoGuardare({ io }: { io: Io }) {
   const { fai } = useAzione();
   const [orari, imposta] = useState(io.orari);
+  const [intervallo, mettiIntervallo] = useState(io.intervallo);
   const { dati: m } = useDati<DatiMarketplace>('/marketplace');
   const fusi = Intl.supportedValuesOf('timeZone');
   return (
     <>
-      <Blocco titolo="Quando guardare su Vinted" sotto={`Valgono per tutte le ricerche che non hanno orari loro. Adesso: ${orari.map((h) => `${h}:00`).join(', ')}.`}>
+      <Blocco titolo="Quando guardare su Vinted" sotto="Vale per tutte le ricerche che non hanno una scelta loro: si cambia anche dentro ogni ricerca.">
+        <Intervallo valore={intervallo} cambia={(n, definitivo) => { mettiIntervallo(n ?? io.intervallo); if (definitivo && n !== null && n !== io.intervallo) void fai('intervallo', () => salvaIo({ intervallo: n }), 'Salvato'); }} />
+        <p className="etichetta-campo">In quali ore</p>
         <Orari scelti={orari} cambia={(o) => { imposta(o); void fai('orari', () => salvaIo({ orari: o })); }} />
-        {m && <p className="tenue">Tra una pagina e l'altra aspetto {m.ritmo.intervalloSec} secondi e mi fermo a {m.ritmo.pagineGiorno.toLocaleString('it-IT')} al giorno, per tutti insieme. {m.ritmo.giri >= 24 ? 'Adesso c\'è posto per ogni fascia oraria.' : `Con le ricerche di adesso ognuna si può guardare fino a ${m.ritmo.giri === 1 ? 'una volta' : `${m.ritmo.giri} volte`} al giorno.`}</p>}
+        <Riepilogo orari={orari} intervallo={intervallo} perTutte />
+        {m && <p className="tenue">Tra una pagina e l'altra aspetto {m.ritmo.intervalloSec} secondi e mi fermo a {m.ritmo.pagineGiorno.toLocaleString('it-IT')} al giorno, per tutti insieme.{m.ritmo.previste > 0 && <> Le ricerche attive ne chiedono {m.ritmo.previste.toLocaleString('it-IT')}{m.ritmo.giri === null ? ': c\'è posto per tutte.' : `, più di quante ce ne stanno: ognuna ne avrà al massimo ${m.ritmo.giri}, quindi quelle più fitte rallentano.`}</>}</p>}
       </Blocco>
       <Blocco titolo="Fuso orario"><Campo nome="Gli orari sono di">{(id) => <select id={id} value={io.fuso} onChange={(e) => void fai('fuso', () => salvaIo({ fuso: e.target.value }), 'Salvato')}>{!fusi.includes(io.fuso) && <option>{io.fuso}</option>}{fusi.map((f) => <option key={f} value={f}>{f.replace(/_/g, ' ')}</option>)}</select>}</Campo></Blocco>
     </>

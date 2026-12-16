@@ -1,5 +1,15 @@
 # Novità
 
+## 0.2.0 (16 dicembre 2026)
+
+Funzione nuova, compatibile con i dati di prima (MINOR).
+
+- **Ogni quanto guardare.** In *Impostazioni > Orari*, o dentro una singola ricerca: ogni 5, 15, 30 o 60 minuti, oppure un numero tuo da 5 a 240. Vale dentro le ore scelte. Chi aggiorna resta a ogni ora, come prima.
+- Sotto la scelta si legge cosa vuol dire («Ogni 15 minuti, dalle 7:00 all'1:45») e quante letture fa al giorno. Sotto i 15 minuti compare un avviso: più spesso si guarda, più è facile che Vinted rifiuti.
+- Il tetto di 1.000 letture al giorno resta. Se le ricerche ne chiedono di più, rallentano solo quelle più fitte, e la pagina lo dice. 50 letture restano libere per le anteprime.
+- Con giri fitti le email restano raccolte: al massimo una all'ora per indirizzo. Telegram e notifiche del browser restano immediati.
+- Nel modulo «Orari solo per questa ricerca» si capisce meglio: prima, da spento, mostrava tutte le ore una per una.
+
 ## 0.1.1 (16 dicembre 2026)
 
 Correzione (PATCH): avvisi su Telegram quando ne escono tanti insieme.

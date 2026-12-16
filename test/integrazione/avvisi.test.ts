@@ -94,6 +94,27 @@ describe('avvisi', () => {
     assert.match(m.posta.messaggi[0]!.m.subject!, /^2 annunci nuovi: (?:HeroQuest, Terrorscape|Terrorscape, HeroQuest)$/);
   });
 
+  it('con giri fitti le email restano raccolte: al massimo una all\'ora, Telegram subito', async () => {
+    await m.canale(u, 'email', 'io@prova.it');
+    await m.canale(u, 'telegram', '555');
+    await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Terrorscape' }), orari: [7, 8, 9, 10], intervallo: 5 });
+    await m.leggi();
+    for (let i = 0; i < 4; i++) {
+      m.vinted.annunci.unshift({ id: 300 + i, titolo: `Terrorscape giro ${i}`, prezzo: 20 });
+      m.orologio.vai(`2026-12-15T07:${String(5 * i).padStart(2, '0')}:10Z`);
+      await m.leggi(1);
+      await consegna(m.ctx);
+    }
+    assert.equal(m.telegram.in('555').length, 4);
+    assert.equal(m.posta.messaggi.length, 1);
+    m.orologio.vai('2026-12-15T07:56:30Z');
+    await m.leggi(); m.orologio.avanti(2);
+    await consegna(m.ctx);
+    assert.equal(m.posta.messaggi.length, 2);
+    assert.match(m.posta.messaggi[1]!.m.subject!, /^3 annunci nuovi/);
+    assert.deepEqual(await stati(m), { inviato: 8 });
+  });
+
   it('tanti annunci insieme: cinque messaggi e un riepilogo', async () => {
     await m.canale(u, 'telegram', '555');
     await nuovi(12);

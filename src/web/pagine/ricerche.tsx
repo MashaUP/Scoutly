@@ -1,5 +1,6 @@
 import { ArrowLeft, Link2, Pause, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { descriviQuando } from '../../condiviso/orari.ts';
 import { indirizzoVinted } from '../../condiviso/vinted-url.ts';
 import { richiesteDi } from '../../condiviso/richieste.ts';
 import type { Spec } from '../../condiviso/tipi.ts';
@@ -90,10 +91,11 @@ export function PaginaRicerca({ id, modifica, apri }: { id: string; modifica: (r
         <Bottone icona={Trash2} onClick={() => chiediElimina(true)}>Elimina</Bottone>
       </Testata>
       <ul className="etichette">
-        {[...r.spec.altriNomi.map((n) => `anche «${n}»`), ...voci, dove(r.spec)].map((v) => <li key={v}>{v}</li>)}
+        {[...r.spec.altriNomi.map((n) => `anche «${n}»`), ...voci, dove(r.spec), ...(link ? [descriviQuando(r.ore, r.ogni)] : [])].map((v) => <li key={v}>{v}</li>)}
         {link && <li><a href={indirizzoVinted(link.richiesta)} target="_blank" rel="noreferrer noopener"><Link2 size={15} aria-hidden="true" />Guarda su Vinted</a></li>}
       </ul>
-      {r.forsePersi && <p className="nota">Sono usciti più annunci di quanti ne stanno in una pagina: qualcuno potrebbe essermi sfuggito. Aggiungi una fascia oraria o rendi la ricerca più precisa.</p>}
+      {r.giri !== null && r.stato === 'attiva' && <p className="nota">Le ricerche attive chiedono più letture del massimo: per ora questa si guarda fino a {quanti(r.giri, 'volta', 'volte')} al giorno.</p>}
+      {r.forsePersi && <p className="nota">Sono usciti più annunci di quanti ne stanno in una pagina: qualcuno potrebbe essermi sfuggito. Guarda più spesso o rendi la ricerca più precisa.</p>}
       <Linguette nome="Annunci" voci={VISTE.map((v) => ({ ...v, ...(v.id === 'avvisi' ? { numero: r.trovati } : v.id === 'controllare' ? { numero: r.controllare } : {}) }))} scelta={vista} cambia={(v) => vai(conParametri({ vista: v === 'avvisi' ? null : v }), true)} />
       <Elenco filtro={{ vista, ricerca: id }} apri={apri} conRicerca={false} vuoto={
         <Vuoto icona={Search} titolo={vista === 'avvisi' ? 'Ancora niente' : 'Niente qui'}>

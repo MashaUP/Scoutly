@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
+import { lettureAlGiorno } from '../../src/condiviso/orari.ts';
 import { mondo, spec, type Mondo, VERSIONE } from '../aiuti.ts';
 import { consegna } from '../../src/server/avvisi/coda.ts';
 import { statoFonte, riprendiFonte } from '../../src/server/motore/fonti.ts';
 import { AGENTE, passo, recuperaInterrotte } from '../../src/server/motore/lettore.ts';
-import { cambiaStato, chiediAnteprima, eliminaRicerca, giriAlGiorno, pausaMinima, salvaRicerca } from '../../src/server/motore/ricerche.ts';
+import { cambiaStato, chiediAnteprima, eliminaRicerca, livello, pausaMinima, ripianifica, ritmo, salvaRicerca } from '../../src/server/motore/ricerche.ts';
 import { pulisci } from '../../src/server/motore/pulizia.ts';
 
 type R = { titolo: string; esito: string; iniziale: boolean; ribasso: boolean; utente_id: string };
@@ -229,11 +230,58 @@ describe('motore', () => {
   });
 
   it('con tante ricerche i giri rallentano per tutti e nessuna resta ferma', async () => {
-    assert.deepEqual([1, 250, 251, 500, 501, 5000].map((n) => giriAlGiorno(n, 1000)), [1000, 4, 3, 2, 1, 1]);
-    assert.equal(pausaMinima(10, 1000), 0);
-    const ore = (n: number): number => pausaMinima(n, 1000) / 3600_000;
-    assert.ok(ore(250) < 4, 'con 250 ricerche le quattro fasce di serie ci stanno tutte');
-    assert.ok(ore(500) > 5 && ore(500) <= 8);
+    const uguali = (n: number, d: number): number | null => livello(Array.from({ length: n }, () => d), 1000);
+    assert.deepEqual([1, 237, 238, 475, 5000].map((n) => uguali(n, 4)), [null, null, 3, 2, 1]);
+    assert.equal(pausaMinima(null), 0);
+    assert.ok(pausaMinima(2) / 3600_000 > 5 && pausaMinima(2) / 3600_000 <= 8);
+    // Chi chiede poco ha tutto: rallentano solo quelle fitte.
+    assert.equal(uguali(4, 228), null, 'quattro ricerche ogni 5 minuti ci stanno');
+    assert.equal(livello([4, 4, 19, 228, 228, 228, 228, 228], 1000), 184);
+  });
+
+  it('ogni quanto: la singola ricerca può guardare più spesso delle altre, e i nuovi arrivano al giro dopo', async () => {
+    const u = await m.utente();
+    await m.canale(u, 'telegram', '555');
+    const fitta = await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Terrorscape' }), orari: [7, 8, 9], intervallo: 5 });
+    await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'HeroQuest' }), orari: [7, 8, 9] });
+    await m.leggi();
+    m.orologio.vai('2026-12-15T07:02:00Z');
+    await m.leggi();
+    const prossimi = async (): Promise<Record<string, string>> => Object.fromEntries((await m.db.q<{ titolo: string; t: Date }>('select r.titolo, p.prossimo_il as t from ricerche r join ricerche_piani rp on rp.ricerca_id = r.id join piani p on p.id = rp.piano_id')).map((x) => [x.titolo, x.t.toISOString().slice(11, 16)]));
+    assert.deepEqual(await prossimi(), { Terrorscape: '07:05', HeroQuest: '08:00' });
+    m.vinted.annunci.unshift({ id: 77, titolo: 'Terrorscape appena uscito', prezzo: 30 });
+    m.orologio.vai('2026-12-15T07:05:10Z');
+    assert.equal(await m.leggi(1), 1);
+    assert.equal(await consegna(m.ctx), 1);
+    // Un'ora di giri: uno ogni cinque minuti, non di più.
+    const prima = (await m.db.uno<{ n: number }>(`select count(*)::int as n from letture where motivo = 'giro'`))!.n;
+    for (m.orologio.vai('2026-12-15T07:06:00Z'); m.orologio.t < Date.parse('2026-12-15T07:56:00Z'); m.orologio.t += 31_000) await passo(m.ctx);
+    assert.equal((await m.db.uno<{ n: number }>(`select count(*)::int as n from letture where motivo = 'giro'`))!.n - prima, 10);
+    await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Terrorscape' }), orari: [7, 8, 9] }, fitta);
+    assert.equal((await prossimi()).Terrorscape, '08:00', 'senza scelta propria segue le altre');
+    await m.db.q('update utenti set intervallo = 20');
+    await ripianifica(m.ctx, u);
+    assert.deepEqual(await prossimi(), { Terrorscape: '08:00', HeroQuest: '08:00' });
+    m.orologio.vai('2026-12-15T08:15:00Z');
+    await ripianifica(m.ctx, u);
+    assert.deepEqual(await prossimi(), { Terrorscape: '08:20', HeroQuest: '08:20' });
+  });
+
+  it('con troppe ricerche fitte quelle rallentano, le altre no, e il tetto non si supera', async () => {
+    const u = await m.utente('Fitta', { orari: Array.from({ length: 24 }, (_, i) => i), intervallo: 5 });
+    const b = await m.utente('Calma');
+    await salvaRicerca(m.ctx, b, { spec: spec({ nome: 'HeroQuest' }) });
+    for (let i = 0; i < 5; i++) await salvaRicerca(m.ctx, u, { spec: spec({ nome: `Terrorscape ${'abcde'[i]}` }) });
+    const r = await ritmo(m.db, 1000);
+    assert.deepEqual([r.ricerche, r.previste, r.giri], [6, 5 * 288 + 4, 189]);
+    await m.leggi();
+    m.orologio.vai('2026-12-15T09:01:00Z');
+    await ripianifica(m.ctx, u);
+    await ripianifica(m.ctx, b);
+    const p = await m.db.q<{ nome: string; t: Date }>('select u.nome, p.prossimo_il as t from piani p join ricerche_piani rp on rp.piano_id = p.id join ricerche r on r.id = rp.ricerca_id join utenti u on u.id = r.utente_id');
+    // 24 ore divise per 189 giri: uno ogni 8 minuti, contati da mezzanotte.
+    for (const x of p) assert.equal(x.t.toISOString().slice(11, 16), x.nome === 'Calma' ? '12:00' : '09:08');
+    assert.ok(lettureAlGiorno(Array.from({ length: 24 }, (_, i) => i), 8) * 5 + 4 <= 950);
   });
 
   it('cambiare orari e fuso sposta il prossimo giro; ricerca eliminata, nessun giro', async () => {

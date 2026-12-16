@@ -1,7 +1,7 @@
 // Ricerche delle persone e piani di lettura comuni. Qui si decide cosa chiedere a Vinted e quando.
 
 import { nomiDi } from '../../condiviso/confronto.ts';
-import { prossimaFascia } from '../../condiviso/orari.ts';
+import { INTERVALLO, intervalloValido, lettureAlGiorno, prossimaFascia } from '../../condiviso/orari.ts';
 import { elenco } from '../../condiviso/testo.ts';
 import { CONDIZIONI, FONTI, type Modo, type Spec } from '../../condiviso/tipi.ts';
 import { richiesteDi, titoloDi } from '../../condiviso/richieste.ts';
@@ -68,25 +68,49 @@ export function controllaOrari(v: unknown): number[] {
   return ore;
 }
 
-/** Quante volte al giorno si può leggere ogni ricerca restando sotto il tetto del server. Non scende mai sotto una. */
-export const giriAlGiorno = (piani: number, pagine: number): number => Math.max(1, Math.floor(pagine / Math.max(1, piani)));
-
-/** Distanza minima tra due letture della stessa ricerca: conta solo quando le ricerche sono tante. */
-export function pausaMinima(piani: number, pagine: number): number {
-  const giri = giriAlGiorno(piani, pagine);
-  return giri >= 24 ? 0 : (86_400_000 / giri) * 0.6;
+export function controllaIntervallo(v: unknown): number {
+  if (!intervalloValido(v)) throw new ErroreRichiesta(`L'intervallo va da ${INTERVALLO.minimo} a ${INTERVALLO.massimo} minuti, senza decimali.`);
+  return v;
 }
 
-export async function pianiAttivi(db: Db): Promise<number> {
-  const r = await db.uno<{ n: number }>(`select count(distinct rp.piano_id)::int as n from ricerche_piani rp join ricerche r on r.id = rp.ricerca_id join utenti u on u.id = r.utente_id
-    where r.stato = 'attiva' and not ('vinted' = any(u.fonti_spente))`);
-  return r?.n ?? 0;
+/** Pagine al giorno lasciate libere per anteprime e prove. */
+const RISERVA = 50;
+
+/**
+ * Il tetto del server si divide così: chi chiede poco ha tutto, agli altri tocca una parte uguale. Restituisce quante letture
+ * al giorno può avere al massimo una ricerca, o `null` se c'è posto per tutte. Non scende mai sotto una.
+ */
+export function livello(domande: number[], pagine: number): number | null {
+  let resta = Math.max(1, pagine - Math.min(RISERVA, pagine * 0.05));
+  if (domande.reduce((s, d) => s + d, 0) <= resta) return null;
+  const v = [...domande].sort((a, b) => a - b);
+  for (const [i, d] of v.entries()) {
+    const parte = resta / (v.length - i);
+    if (d > parte) return Math.max(1, Math.floor(parte));
+    resta -= d;
+  }
+  return null;
+}
+
+/** Distanza minima tra due letture della stessa ricerca, quando gliene spettano poche: serve a saltare qualche fascia. */
+export const pausaMinima = (giri: number | null): number => (giri === null || giri >= 24 ? 0 : (86_400_000 / giri) * 0.6);
+
+export type Ritmo = { ricerche: number; previste: number; giri: number | null };
+
+/** Quante letture al giorno chiedono tutte le ricerche attive, di tutti. Chi cerca la stessa cosa alle stesse ore conta una volta. */
+export async function ritmo(db: Db, pagine: number): Promise<Ritmo> {
+  const r = await db.q<{ piano_id: string; orari: number[]; intervallo: number }>(`select distinct rp.piano_id, coalesce(r.orari, u.orari) as orari, coalesce(r.intervallo, u.intervallo) as intervallo, u.fuso
+    from ricerche_piani rp join ricerche r on r.id = rp.ricerca_id join utenti u on u.id = r.utente_id where r.stato = 'attiva' and not ('vinted' = any(u.fonti_spente))`);
+  const per = new Map<string, number>();
+  for (const x of r) per.set(x.piano_id, (per.get(x.piano_id) ?? 0) + lettureAlGiorno(x.orari, x.intervallo));
+  const domande = [...per.values()];
+  return { ricerche: domande.length, previste: domande.reduce((s, d) => s + d, 0), giri: livello(domande, pagine) };
 }
 
 /** Ricalcola il prossimo giro di un piano dagli orari di chi lo usa. Nessuno lo usa più: nessun giro. */
 export async function aggiornaProssimo(ctx: Contesto, t: Db, pianoId: string, opzioni: { subito?: boolean } = {}): Promise<Date | null> {
   const ora = ctx.ora();
-  const iscritte = await t.q<{ orari: number[]; fuso: string; avviata_il: Date | null }>(`select coalesce(r.orari, u.orari) as orari, u.fuso, rp.avviata_il
+  const iscritte = await t.q<{ orari: number[]; intervallo: number; fuso: string; avviata_il: Date | null }>(`select coalesce(r.orari, u.orari) as orari, coalesce(r.intervallo, u.intervallo) as intervallo, u.fuso, rp.avviata_il
     from ricerche_piani rp join ricerche r on r.id = rp.ricerca_id join utenti u on u.id = r.utente_id join piani p on p.id = rp.piano_id
     where rp.piano_id = $1 and r.stato = 'attiva' and (r.scade_il is null or r.scade_il > $2) and not (p.fonte = any(u.fonti_spente))`, [pianoId, ora]);
   let prossimo: Date | null = null;
@@ -94,10 +118,13 @@ export async function aggiornaProssimo(ctx: Contesto, t: Db, pianoId: string, op
     if (opzioni.subito || iscritte.some((i) => !i.avviata_il)) prossimo = ora;
     else {
       const ultimo = (await t.uno<{ ultimo_il: Date | null }>('select ultimo_il from piani where id = $1', [pianoId]))?.ultimo_il;
-      const pausa = pausaMinima(await pianiAttivi(t), ctx.cfg.vinted.pagineGiorno);
-      const da = new Date(Math.max(ora.getTime(), (ultimo?.getTime() ?? 0) + pausa));
+      const { giri } = await ritmo(t, ctx.cfg.vinted.pagineGiorno);
       for (const i of iscritte) {
-        const f = prossimaFascia(i.orari, i.fuso, da);
+        // Se non c'è posto per tutte, questa rallenta solo se chiede più della sua parte: prima si allarga l'intervallo, poi si saltano fasce.
+        const troppe = giri !== null && lettureAlGiorno(i.orari, i.intervallo) > giri;
+        const ogni = troppe ? Math.max(i.intervallo, Math.ceil((i.orari.length * 60) / giri)) : i.intervallo;
+        const da = new Date(Math.max(ora.getTime(), (ultimo?.getTime() ?? 0) + (troppe ? pausaMinima(giri) : 0)));
+        const f = prossimaFascia(i.orari, i.fuso, da, ogni);
         if (f && (!prossimo || f < prossimo)) prossimo = f;
       }
     }
@@ -106,7 +133,7 @@ export async function aggiornaProssimo(ctx: Contesto, t: Db, pianoId: string, op
   return prossimo;
 }
 
-export type DatiRicerca = { spec: Spec; titolo?: string; orari?: number[] | null; canali?: string[] | null; scadeIl?: Date | null };
+export type DatiRicerca = { spec: Spec; titolo?: string; orari?: number[] | null; intervallo?: number | null; canali?: string[] | null; scadeIl?: Date | null };
 
 /**
  * Crea o modifica una ricerca. Se l'anteprima è fresca, i suoi risultati diventano il punto di partenza: gli annunci già
@@ -123,13 +150,13 @@ export async function salvaRicerca(ctx: Contesto, utenteId: string, dati: DatiRi
     if (id) {
       const vecchia = await t.uno<{ spec: unknown }>('select spec from ricerche where id = $1 and utente_id = $2', [id, utenteId]);
       cambiata = !vecchia || JSON.stringify(controllaSpec(vecchia.spec)) !== JSON.stringify(spec);
-      const r = await t.uno<{ id: string }>(`update ricerche set titolo = $3, spec = $4, orari = $5, scade_il = $6, modificata_il = $7, problema = null where id = $1 and utente_id = $2 returning id`,
-        [id, utenteId, titolo, JSON.stringify(spec), dati.orari ?? null, dati.scadeIl ?? null, ora]);
+      const r = await t.uno<{ id: string }>(`update ricerche set titolo = $3, spec = $4, orari = $5, scade_il = $6, modificata_il = $7, intervallo = $8, problema = null where id = $1 and utente_id = $2 returning id`,
+        [id, utenteId, titolo, JSON.stringify(spec), dati.orari ?? null, dati.scadeIl ?? null, ora, dati.intervallo ?? null]);
       if (!r) throw new ErroreRichiesta('Questa ricerca non esiste più.', 404);
       ricercaId = r.id;
     } else {
-      ricercaId = (await t.uno<{ id: string }>(`insert into ricerche (utente_id, titolo, spec, orari, scade_il, creata_il, modificata_il) values ($1, $2, $3, $4, $5, $6, $6) returning id`,
-        [utenteId, titolo, JSON.stringify(spec), dati.orari ?? null, dati.scadeIl ?? null, ora]))!.id;
+      ricercaId = (await t.uno<{ id: string }>(`insert into ricerche (utente_id, titolo, spec, orari, scade_il, creata_il, modificata_il, intervallo) values ($1, $2, $3, $4, $5, $6, $6, $7) returning id`,
+        [utenteId, titolo, JSON.stringify(spec), dati.orari ?? null, dati.scadeIl ?? null, ora, dati.intervallo ?? null]))!.id;
     }
 
     await t.q('delete from ricerche_canali where ricerca_id = $1', [ricercaId]);
@@ -183,7 +210,7 @@ export async function eliminaRicerca(ctx: Contesto, utenteId: string, id: string
   });
 }
 
-/** Dopo un cambio di orari, fuso o fonti spente. */
+/** Dopo un cambio di orari, intervallo, fuso o fonti spente. */
 export async function ripianifica(ctx: Contesto, utenteId: string): Promise<void> {
   await ctx.db.tx(async (t) => {
     const piani = await t.q<{ piano_id: string }>('select distinct rp.piano_id from ricerche_piani rp join ricerche r on r.id = rp.ricerca_id where r.utente_id = $1', [utenteId]);

@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -10,12 +10,15 @@ import { GiaAcceso, occupaDati } from '../../src/server/avvio.ts';
 import { leggiConfig } from '../../src/server/config.ts';
 import { apriInterno, apriPostgres, migra } from '../../src/server/db.ts';
 
+const MIGRAZIONI = join(import.meta.dirname, '../../migrazioni');
+const TUTTE = readdirSync(MIGRAZIONI).sort();
+
 describe('Avvio', () => {
   it('pagina e lavoro che partono insieme preparano il database una volta sola', async () => {
     const url = process.env.TEST_DATABASE_URL;
     if (!url) {
       const db = await apriInterno();
-      assert.deepEqual([await migra(db), await migra(db)], [['001_base.sql'], []]);
+      assert.deepEqual([await migra(db), await migra(db)], [TUTTE, []]);
       await db.chiudi();
       return;
     }
@@ -26,11 +29,26 @@ describe('Avvio', () => {
       const apri = (): ReturnType<typeof apriPostgres> => apriPostgres(`${url}${url.includes('?') ? '&' : '?'}options=-csearch_path%3D${schema}`);
       const [a, b] = await Promise.all([apri(), apri()]);
       const fatte = await Promise.all([migra(a), migra(b)]);
-      assert.deepEqual(fatte.flat(), ['001_base.sql']);
+      assert.deepEqual(fatte.flat().sort(), TUTTE);
       await Promise.all([a.chiudi(), b.chiudi()]);
       await base.q(`drop schema ${schema} cascade`);
     }
     await base.chiudi();
+  });
+
+  it('chi aggiorna dalla 0.1 tiene ricerche e orari, e continua a guardare a ogni ora', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'scoutly-'));
+    const db = await apriInterno();
+    try {
+      copyFileSync(join(MIGRAZIONI, '001_base.sql'), join(d, '001_base.sql'));
+      await migra(db, d);
+      const u = (await db.uno<{ id: string }>(`insert into utenti (email, orari) values ('io@prova.it', '{7,8,23}') returning id`))!.id;
+      await db.q(`insert into ricerche (utente_id, titolo, spec, orari) values ($1, 'Terrorscape', '{}', null), ($1, 'HeroQuest', '{}', '{9}')`, [u]);
+      assert.deepEqual(await migra(db), TUTTE.slice(1));
+      assert.deepEqual(await db.uno('select orari, intervallo from utenti'), { orari: [7, 8, 23], intervallo: 60 });
+      assert.deepEqual(await db.q('select titolo, orari, intervallo from ricerche order by titolo'), [{ titolo: 'HeroQuest', orari: [9], intervallo: null }, { titolo: 'Terrorscape', orari: null, intervallo: null }]);
+      await assert.rejects(db.q('update utenti set intervallo = 1'));
+    } finally { await db.chiudi(); rmSync(d, { recursive: true, force: true }); }
   });
 
   it('a casa due Scoutly non aprono gli stessi dati', () => {

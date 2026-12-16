@@ -16,7 +16,7 @@ type Dati = {
 };
 export type DatiMarketplace = {
   voci: Marketplace[]; diario: { id: string; quando: string; stato: string; quanti: number | null; nuovi: number | null; errore: string | null; ricerca: string | null }[];
-  ritmo: { intervalloSec: number; pagineGiorno: number; oggi: number; ricerche: number; giri: number };
+  ritmo: { intervalloSec: number; pagineGiorno: number; oggi: number; ricerche: number; previste: number; giri: number | null };
   subito: { indirizzo: string | null; posta: { quando: string; tipo: string; quanti: number | null; codice: string | null; collegamento: string | null; diagnosi: string | null }[] };
 };
 

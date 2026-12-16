@@ -12,7 +12,7 @@ import type { Canale, Io, Ricerca } from '../tipi.ts';
 import { Anteprima, useAnteprima } from './anteprima.tsx';
 import { Bottone, Campo, Euro, Finestra, Interruttore, Linguette, Parole, Testo, useAzione } from './base.tsx';
 import { ICONA_CANALE } from './canali.tsx';
-import { Orari } from './orari.tsx';
+import { Intervallo, Orari, Riepilogo } from './orari.tsx';
 
 type Linguetta = 'prodotto' | 'categoria' | 'link';
 
@@ -42,6 +42,7 @@ export function Modulo({ io, partenza = {}, ricerca, chiudi }: { io: Io; partenz
   const [spec, imposta] = useState<Spec>(() => ({ ...SPEC_VUOTA, ...partenza, ...(ricerca?.spec ?? {}) }));
   const [titolo, mettiTitolo] = useState(ricerca && ricerca.titolo !== titoloDi(ricerca.spec) ? ricerca.titolo : '');
   const [orari, mettiOrari] = useState<number[] | null>(ricerca?.orari ?? null);
+  const [intervallo, mettiIntervallo] = useState<number | null>(ricerca?.intervallo ?? null);
   const [scelti, mettiScelti] = useState<string[] | null>(ricerca?.canali.length ? ricerca.canali : null);
   const [linguetta, mettiLinguetta] = useState<Linguetta>(spec.link ? 'link' : spec.categoria ? 'categoria' : 'prodotto');
   const [testoLink, mettiLink] = useState(spec.link ?? '');
@@ -68,7 +69,7 @@ export function Modulo({ io, partenza = {}, ricerca, chiudi }: { io: Io; partenz
     if (l === 'prodotto') cambia({ categoria: null });
   };
 
-  const completa = Boolean(spec.nome.trim() || elenco(spec.altriNomi).length || spec.link || spec.categoria) && (linguetta !== 'link' || letto?.ok === true) && spec.fonti.length > 0;
+  const completa = Boolean(spec.nome.trim() || elenco(spec.altriNomi).length || spec.link || spec.categoria) && (linguetta !== 'link' || letto?.ok === true) && spec.fonti.length > 0 && !Number.isNaN(intervallo);
   const conVinted = richiesteDi(spec).length > 0;
   const guardata = (stato.fase === 'pronta' && coperta(stato.spec, spec)) || stato.fase === 'fallita' || !conVinted;
   const attivi = (canali?.voci ?? []).filter((c) => c.stato === 'attivo');
@@ -76,7 +77,7 @@ export function Modulo({ io, partenza = {}, ricerca, chiudi }: { io: Io; partenz
 
   const anteprima = (): void => { chiedi(spec); setTimeout(() => zona.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60); };
   const salva = (): void => void fai('salva', async () => {
-    const corpo = { spec, titolo, orari, canali: scelti };
+    const corpo = { spec, titolo, orari, intervallo, canali: scelti };
     const { id } = ricerca ? await api<{ id: string }>(`/ricerche/${ricerca.id}`, 'PUT', corpo) : await api<{ id: string }>('/ricerche', 'POST', corpo);
     aggiorna();
     chiudi();
@@ -145,8 +146,10 @@ export function Modulo({ io, partenza = {}, ricerca, chiudi }: { io: Io; partenz
           </fieldset>
           {spec.fonti.includes('vinted') && <fieldset className="gruppo">
             <legend>Quando guardare</legend>
-            <div className="riga-interruttore"><span>{orari ? 'Orari solo per questa ricerca' : `Come le altre: ${io.orari.map((h) => `${h}:00`).join(', ')}`}</span><Interruttore nome="Orari solo per questa ricerca" acceso={orari !== null} cambia={(si) => mettiOrari(si ? io.orari : null)} /></div>
+            <Intervallo valore={intervallo} cambia={mettiIntervallo} comeLeAltre={io.intervallo} />
+            <div className="riga-interruttore"><span>Orari solo per questa ricerca</span><Interruttore nome="Orari solo per questa ricerca" acceso={orari !== null} cambia={(si) => mettiOrari(si ? io.orari : null)} /></div>
             {orari && <Orari scelti={orari} cambia={mettiOrari} />}
+            <Riepilogo orari={orari ?? io.orari} intervallo={intervallo ?? io.intervallo} pagine={Math.max(1, richiesteDi(spec).length)} />
           </fieldset>}
           <button type="submit" hidden />
         </form>

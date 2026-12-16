@@ -188,7 +188,7 @@ describe('HTTP', () => {
         ['POST', '/api/ricerche', s({ prezzoA: -5 })], ['POST', '/api/ricerche', s({ prezzoDa: 9000, prezzoA: 100 })], ['POST', '/api/ricerche', { ...s({}), orari: [25] }], ['POST', '/api/ricerche', { ...s({}), orari: [] }], ['POST', '/api/ricerche', { ...s({}), canali: ['x'] }],
         ['POST', '/api/anteprima', { spec: 'ciao' }], ['GET', '/api/anteprima?ids=1,2', undefined], ['GET', '/api/ricerche/1%27%20or%20true', undefined], ['GET', '/api/trovati?vista=__proto__', undefined], ['GET', '/api/trovati/../io', undefined],
         ['POST', '/api/canali/email', { indirizzo: 'a@b' }], ['POST', '/api/canali/email', { indirizzo: 'uno@x.it, due@x.it' }], ['POST', '/api/canali/email', { indirizzo: 'x@x.it\nBcc: y@y.it' }], ['POST', '/api/canali/browser', { iscrizione: { endpoint: 'https://cattivo.it/x', keys: { p256dh: 'x', auth: 'y' } } }],
-        ['PUT', '/api/marketplace/amazon', { accesa: true }], ['PUT', '/api/io', { orari: 'sempre' }],
+        ['PUT', '/api/marketplace/amazon', { accesa: true }], ['PUT', '/api/io', { orari: 'sempre' }], ...[4, 241, 7.5, '10', null, NaN].map((intervallo): [string, string, object] => ['PUT', '/api/io', { intervallo }]), ['POST', '/api/ricerche', { ...s({}), intervallo: 1 }],
       ];
       for (const [metodo, dove, corpo] of casi) {
         const r = await chiama(io, metodo, dove, corpo);

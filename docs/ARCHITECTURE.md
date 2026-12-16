@@ -31,10 +31,10 @@ Il codice è lo stesso: cambia `SCOUTLY_MODO`. Le stesse prove girano sui due da
 
 1. **Ricerca.** Quello che scrive la persona diventa una `Spec` (`src/condiviso/tipi.ts`). `richiesteDi` la traduce in pagine di Vinted: una per ogni nome.
 2. **Piano.** Due persone che cercano la stessa cosa condividono la pagina letta: il `piano` è unico per indirizzo. Privati restano la ricerca e gli esiti.
-3. **Fascia oraria.** `prossimo_il` è la prima fascia tra quelle di chi segue il piano. Con tante ricerche il tetto giornaliero si divide: `giriAlGiorno = max(1, 1000 / piani)`.
+3. **Quando.** Le ore scelte dicono quando si può guardare, `intervallo` ogni quanti minuti (da 5 a 240, di serie 60). `prossimaFascia()` conta dall'inizio di ogni gruppo di ore vicine. `prossimo_il` è il momento più vicino tra quelli di chi segue il piano. Se tutte insieme le ricerche chiedono più di 950 letture al giorno (1.000 meno 50 per le anteprime), `livello()` divide il tetto: chi chiede poco ha tutto, le più fitte allargano l'intervallo.
 4. **Lettura.** `passo()` legge una pagina alla volta, con 30 secondi tra l'una e l'altra. Prima le anteprime, poi i piani più seguiti.
 5. **Giudizio.** `giudica()` dà un punteggio su 100 e un motivo per ogni decisione. La prima lettura, o l'anteprima fresca, è il punto di partenza: niente avvisi per quello che c'era già.
-6. **Avvisi.** Uno per canale e per annuncio, anche se lo trovano due ricerche. Telegram e browser subito (o alla fine delle ore di silenzio), le email raccolte in un messaggio per giro.
+6. **Avvisi.** Uno per canale e per annuncio, anche se lo trovano due ricerche. Telegram e browser subito (o alla fine delle ore di silenzio), le email raccolte in un messaggio per giro, e al massimo una all'ora per indirizzo.
 
 La coda sta nella tabella `avvisi`: un avviso resta «in attesa» finché il canale non conferma, quindi un riavvio non lo perde. Su Telegram il ritmo lo tiene `telegram()`: 1,1 secondi tra due messaggi nella stessa chat, 3,1 nei gruppi (il limite è venti al minuto), circa 25 al secondo in tutto. A un 429 tace tutta la chat per il tempo indicato in `retry_after`, senza consumare tentativi per dodici ore. Il ritmo è in memoria: deve consegnare un solo processo `lavoro`.
 

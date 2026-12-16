@@ -133,10 +133,35 @@ describe('Canali degli avvisi', () => {
     await pagina.getByText('Salvato').last().waitFor();
     await pagina.getByRole('tab', { name: 'Orari' }).click();
     await pagina.getByRole('button', { name: '20:00' }).click();
-    await pagina.getByText('8:00, 13:00, 18:00, 20:00, 22:00').waitFor();
+    await pagina.getByText('Alle 8:00, 13:00, 18:00, 20:00 e 22:00.').waitFor();
     await pagina.waitForTimeout(300);
     const u = await p.db.uno<{ orari: number[]; silenzio_da: number; silenzio_a: number }>('select orari, silenzio_da, silenzio_a from utenti');
     assert.deepEqual([u!.orari, u!.silenzio_da, u!.silenzio_a], [[8, 13, 18, 20, 22], 23, 7]);
+  });
+
+  it('ogni quanto: un intervallo pronto, uno a piacere, e quelli sbagliati non si salvano', async () => {
+    const salvato = async (): Promise<number> => (await p.db.uno<{ intervallo: number }>('select intervallo from utenti'))!.intervallo;
+    const finche = async (n: number): Promise<void> => { for (let i = 0; i < 40 && (await salvato()) !== n; i++) await pagina.waitForTimeout(50); assert.equal(await salvato(), n); };
+    assert.equal(await salvato(), 60);
+    await pagina.getByLabel('Ogni quanto').selectOption('15');
+    await finche(15);
+    await pagina.getByText('Ogni 15 minuti, dalle 8:00 alle 8:45').waitFor();
+    assert.equal(await pagina.getByText('Più spesso guardo').count(), 0);
+    await pagina.getByLabel('Ogni quanto').selectOption({ label: 'Personalizza…' });
+    const minuti = pagina.getByLabel('Minuti tra uno sguardo e l\'altro');
+    await minuti.fill('3');
+    await pagina.getByText('Un numero intero da 5 a 240.').waitFor();
+    await minuti.press('Enter');
+    await minuti.fill('12');
+    await minuti.press('Enter');
+    await finche(12);
+    await pagina.getByText('Ogni 12 minuti').waitFor();
+    await pagina.getByText('Più spesso guardo, più è facile che Vinted rifiuti').waitFor();
+    await foto(pagina, 'intervallo');
+    await pagina.reload();
+    assert.equal(await pagina.getByLabel('Minuti tra uno sguardo e l\'altro').inputValue(), '12');
+    await pagina.getByLabel('Ogni quanto').selectOption('60');
+    await finche(60);
     assert.deepEqual(errori, []);
     assert.deepEqual(await sborda(pagina), []);
   });

@@ -23,7 +23,7 @@ describe('Schermi', () => {
     biscotti = await contesto.cookies() as typeof biscotti;
     const u = (await p.db.uno<{ id: string }>('select id from utenti'))!.id;
     await p.db.q(`update utenti set ruolo = 'gestore', nome = 'Massimiliano Alessandro'`);
-    ricerca = await salvaRicerca(p.ctx, u, { spec: spec({ nome: 'Terrorscape', altriNomi: ['Un altro nome piuttosto lungo per la stessa cosa'], escluse: ['francese', 'parolaininterrottachenonsispezzamaidavveromai'] }), titolo: lungo, orari: Array.from({ length: 24 }, (_, i) => i), canali: null, scadeIl: null });
+    ricerca = await salvaRicerca(p.ctx, u, { spec: spec({ nome: 'Terrorscape', altriNomi: ['Un altro nome piuttosto lungo per la stessa cosa'], escluse: ['francese', 'parolaininterrottachenonsispezzamaidavveromai'] }), titolo: lungo, orari: [7, 8, 10, 12, 14, 16, 18, 20, 22], intervallo: 7, canali: null, scadeIl: null });
     await p.leggi();
     p.vinted.annunci = [{ id: 4, titolo: `${lungo} bis`, prezzo: 99 }, { id: 5, titolo: 'Terrorscape ITA', prezzo: 45 }, ...p.vinted.annunci];
     p.orologio.vai('2026-12-14T17:00:05Z');
@@ -51,6 +51,16 @@ describe('Schermi', () => {
         if (muti.length) guai.push(`${dove} senza nome: ${muti.join(' | ')}`);
         await foto(pagina, `schermi-${larghezza}-${dove.replace(/[^\w]+/g, '_').slice(0, 30)}`);
       }
+      // Il modulo è la finestra più piena: si apre da una ricerca con un intervallo suo e si guarda fino in fondo.
+      await pagina.goto(`${p.url}/ricerche/${ricerca}`);
+      await pagina.getByRole('button', { name: 'Modifica' }).click();
+      const minuti = pagina.getByLabel('Minuti tra uno sguardo e l\'altro');
+      await minuti.waitFor();
+      assert.equal(await minuti.inputValue(), '7');
+      await pagina.locator('.riepilogo-orari').scrollIntoViewIfNeeded();
+      const s = await sborda(pagina);
+      if (s.length) guai.push(`modulo esce di lato: ${s.join(' | ')}`);
+      await foto(pagina, `schermi-${larghezza}-modulo`);
       assert.deepEqual(guai, []);
       assert.deepEqual(errori, []);
       await contesto.close();

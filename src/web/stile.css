@@ -198,6 +198,12 @@ select { width: auto; max-width: 100%; padding-right: 2.25rem; cursor: pointer; 
 .pillole button:hover, .orari button:hover:not(:disabled) { background: var(--viola-chiaro); }
 .pillole button[aria-pressed='true'], .orari button[aria-pressed='true'] { background: var(--viola); color: #fff; box-shadow: none; }
 .orari { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.25rem, 1fr)); gap: 0.5rem; }
+.gruppo > .campo + :is(.campo, .riga-interruttore), .gruppo > .orari + .riepilogo-orari { margin-top: 0.75rem; }
+.riepilogo-orari { display: grid; gap: 0.625rem; }
+.riepilogo-orari strong { color: var(--inchiostro); font-weight: 600; }
+.riepilogo-orari .nota { font-size: 0.9375rem; }
+.etichetta-campo { font-weight: 570; }
+.testo.minuti { max-width: 8rem; }
 .orari button { padding: 0; text-align: center; font-variant-numeric: tabular-nums; }
 .linguette { position: relative; display: flex; gap: 0.25rem; padding: 0.25rem; border-radius: 1rem; background: var(--velo); overflow-x: auto; scrollbar-width: none; align-self: start; justify-self: start; max-width: 100%; }
 .linguette button { flex: none; min-height: 2.5rem; padding: 0 1rem; border-radius: 0.8rem; font-weight: 570; color: var(--tenue); white-space: nowrap; }

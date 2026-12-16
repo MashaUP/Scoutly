@@ -1,9 +1,10 @@
 {
-  "version": "0.1.1",
+  "version": "0.2.0",
   "date": "2026-12-16",
   "notes": [
-    "Avvisi su Telegram distanziati: un messaggio ogni secondo circa in chat, ogni tre nei gruppi.",
-    "Se Telegram chiede di aspettare, Scoutly aspetta e nessun avviso va perso.",
-    "L'anteprima chiesta al bot non resta più ferma su «Guardo su Vinted…» quando Telegram è occupato."
+    "Scegli ogni quanto guardare su Vinted: ogni 5, 15, 30 o 60 minuti, o un numero tuo da 5 a 240.",
+    "Vale per tutte le ricerche o solo per una, dentro le ore che scegli.",
+    "Vedi subito quante letture fa al giorno, e un avviso se guardi molto spesso.",
+    "Con giri fitti le email restano raccolte, al massimo una all'ora. Telegram e browser restano immediati."
   ]
 }

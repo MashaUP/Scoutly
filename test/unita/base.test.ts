@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { describe, it } from 'node:test';
-import { fasceDelGiorno, giornoLocale, inSilenzio, istante, prossimaFascia } from '../../src/condiviso/orari.ts';
+import { blocchi, descriviQuando, fasceDelGiorno, giornoLocale, inSilenzio, istante, lettureAlGiorno, prossimaFascia } from '../../src/condiviso/orari.ts';
 import { Cassaforte } from '../../src/server/cifra.ts';
 import { leggiConfig } from '../../src/server/config.ts';
 import { versoSicuro } from '../../src/server/http/accesso.ts';
@@ -26,6 +26,41 @@ describe('fasce orarie', () => {
     assert.equal(istante(2027, 3, 28, 2, R).toISOString(), '2027-03-28T01:00:00.000Z', 'le 2 non esistono: vale la prima ora dopo');
     assert.equal(fasceDelGiorno([0, 23], R, new Date('2026-12-15T22:59:00Z')).map((d) => d.toISOString()).join(), '2026-12-14T23:00:00.000Z,2026-12-15T22:00:00.000Z');
   });
+  it('ogni quanto: dentro le ore scelte, anche a cavallo della mezzanotte e con numeri a piacere', () => {
+    const giorno = [0, 1, ...Array.from({ length: 17 }, (_, i) => i + 7)]; // dalle 7 all'1 compresa
+    const giri = (ore: number[], ogni: number, da: string, n: number): string[] => {
+      const v: string[] = [];
+      for (let t = new Date(da); v.length < n;) { t = prossimaFascia(ore, R, t, ogni)!; v.push(new Intl.DateTimeFormat('it-IT', { timeZone: R, hour: '2-digit', minute: '2-digit' }).format(t)); }
+      return v;
+    };
+    assert.deepEqual(blocchi(giorno), [{ da: 7, ore: 19 }]);
+    assert.deepEqual(giri(giorno, 5, '2026-12-16T09:57:00Z', 3), ['11:00', '11:05', '11:10']);
+    assert.deepEqual(giri(giorno, 15, '2026-12-17T00:29:00Z', 3), ['01:30', '01:45', '07:00'], 'di notte si ferma');
+    assert.deepEqual(giri(giorno, 45, '2026-12-16T05:00:00Z', 4), ['07:00', '07:45', '08:30', '09:15'], 'non riparte a ogni ora');
+    assert.deepEqual(giri([8, 13, 18, 22], 60, '2026-12-16T05:00:00Z', 5), ['08:00', '13:00', '18:00', '22:00', '08:00'], 'chi non tocca niente resta come prima');
+    assert.deepEqual(giri([8, 13], 20, '2026-12-16T05:00:00Z', 5), ['08:00', '08:20', '08:40', '13:00', '13:20']);
+    assert.deepEqual(giri([8, 9, 10, 11], 120, '2026-12-16T05:00:00Z', 3), ['08:00', '10:00', '08:00']);
+    const tutte = Array.from({ length: 24 }, (_, i) => i);
+    assert.deepEqual(giri(tutte, 7, '2026-12-16T22:50:00Z', 3), ['23:55', '00:00', '00:07'], 'giorno e notte riparte da mezzanotte');
+    // Nei giorni in cui cambia l'ora non si ripete e non si salta niente: la distanza resta quella.
+    for (const da of ['2027-03-27T23:00:00Z', '2026-10-24T22:00:00Z']) {
+      let t = new Date(da);
+      for (let i = 0; i < 12; i++) { const dopo = prossimaFascia(tutte, R, t, 30)!; assert.equal(dopo.getTime() - t.getTime(), 30 * 60_000, dopo.toISOString()); t = dopo; }
+    }
+  });
+
+  it('quante letture e come si dice', () => {
+    const giorno = [0, 1, ...Array.from({ length: 17 }, (_, i) => i + 7)];
+    assert.deepEqual([60, 30, 15, 5, 45].map((n) => lettureAlGiorno(giorno, n)), [19, 38, 76, 228, 26]);
+    assert.equal(lettureAlGiorno([8, 13, 18, 22], 60), 4);
+    assert.equal(descriviQuando(giorno, 60), 'Ogni ora, dalle 7:00 all\'1:00');
+    assert.equal(descriviQuando(giorno, 15), 'Ogni 15 minuti, dalle 7:00 all\'1:45');
+    assert.equal(descriviQuando([8, 13, 18, 22], 60), 'Alle 8:00, 13:00, 18:00 e 22:00');
+    assert.equal(descriviQuando([1], 60), 'All\'1:00');
+    assert.equal(descriviQuando([8, 9, 20], 30), 'Ogni 30 minuti, dalle 8:00 alle 9:30 e dalle 20:00 alle 20:30');
+    assert.equal(descriviQuando(Array.from({ length: 24 }, (_, i) => i), 120), 'Ogni 2 ore, giorno e notte');
+  });
+
   it('silenzio a cavallo della mezzanotte', () => {
     const alle = (h: number): boolean => inSilenzio(22, 8, R, istante(2026, 12, 15, h, R));
     assert.deepEqual([21, 22, 3, 7, 8].map(alle), [false, true, true, true, false]);

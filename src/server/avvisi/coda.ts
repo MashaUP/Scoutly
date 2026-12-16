@@ -12,6 +12,8 @@ import { ErroreTelegram, manda, taceFino, telegram } from './telegram.ts';
 const TENTATIVI_MIN = [1, 5, 24];
 const SINGOLI: Record<TipoCanale, number> = { telegram: 5, gruppo: 5, browser: 3, email: 0 };
 const ATTESA_EMAIL_MS = 2 * 3600_000;
+/** Con giri fitti le email restano raccolte: al massimo una all'ora per indirizzo. Gmail ne accetta 500 al giorno in tutto. */
+const TRA_EMAIL_MS = 55 * 60_000;
 /** Oltre mezza giornata di «aspetta» qualcosa non va: da lì contano i tentativi. */
 const PAZIENZA_MS = 12 * 3600_000;
 
@@ -58,6 +60,13 @@ async function consegnaCanale(ctx: Contesto, c: Canale, stop?: AbortSignal): Pro
   if (c.tipo === 'email' && await giroInCorso(ctx, c)) {
     await ctx.db.q(`update avvisi set prossimo_il = $2 where canale_id = $1 and stato = 'in_attesa'`, [c.id, new Date(ora.getTime() + 60_000)]);
     return 0;
+  }
+  if (c.tipo === 'email') {
+    const ultima = (await ctx.db.uno<{ quando: Date | null }>(`select max(inviato_il) as quando from avvisi where canale_id = $1 and stato = 'inviato'`, [c.id]))?.quando;
+    if (ultima && ora.getTime() - ultima.getTime() < TRA_EMAIL_MS) {
+      await ctx.db.q(`update avvisi set prossimo_il = $2 where canale_id = $1 and stato = 'in_attesa' and prossimo_il < $2`, [c.id, new Date(ultima.getTime() + TRA_EMAIL_MS)]);
+      return 0;
+    }
   }
   const righe = await ctx.db.q<RigaAvviso>(`with presi as (update avvisi set stato = 'in_invio', prossimo_il = $2 where id in (select id from avvisi where canale_id = $1 and stato = 'in_attesa' and prossimo_il <= $2 order by creato_il, ordine limit 60 for update skip locked) returning *)
     select p.id, p.annuncio_id, p.tipo, p.tentativi, p.creato_il, a.fonte, a.titolo, a.url, a.prezzo, a.prezzo_totale, a.prezzo_prima, a.valuta, a.marca, a.taglia, a.condizione, a.foto, a.svuotato,

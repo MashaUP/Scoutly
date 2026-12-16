@@ -1,10 +1,10 @@
 // Le letture dell'interfaccia. Ogni domanda parte dall'utente: niente arriva da un id senza controllare di chi è.
 
-import { fasceDelGiorno, giornoLocale } from '../../condiviso/orari.ts';
+import { fasceDelGiorno, giornoLocale, lettureAlGiorno } from '../../condiviso/orari.ts';
 import { FONTI, NOME_FONTE, type Esito, type Corrispondenza, type Fonte, type Motivo, type Spec } from '../../condiviso/tipi.ts';
 import { leggiImpostazione, type Contesto } from '../contesto.ts';
 import { statoFonte } from '../motore/fonti.ts';
-import { giriAlGiorno, pianiAttivi } from '../motore/ricerche.ts';
+import { ritmo } from '../motore/ricerche.ts';
 import type { Utente } from './accesso.ts';
 
 export type Trovato = {
@@ -61,12 +61,12 @@ export async function unTrovato(ctx: Contesto, u: Utente, id: string): Promise<{
 }
 
 export type RigaRicerca = {
-  id: string; titolo: string; spec: Spec; stato: 'attiva' | 'pausa'; problema: string | null; orari: number[] | null; canali: string[]; scadeIl: string | null; creataIl: string;
+  id: string; titolo: string; spec: Spec; stato: 'attiva' | 'pausa'; problema: string | null; orari: number[] | null; intervallo: number | null; ore: number[]; ogni: number; giri: number | null; canali: string[]; scadeIl: string | null; creataIl: string;
   nuovi: number; trovati: number; controllare: number; ultimo: string | null; prossimo: string | null; pronta: boolean; forsePersi: boolean; filtri: string[]; foto: string | null;
 };
 
 export async function ricerche(ctx: Contesto, u: Utente, id: string | null = null): Promise<RigaRicerca[]> {
-  return ctx.db.q<RigaRicerca>(`select r.id, r.titolo, r.spec, r.stato, r.problema, r.orari, r.scade_il as "scadeIl", r.creata_il as "creataIl",
+  const voci = await ctx.db.q<RigaRicerca>(`select r.id, r.titolo, r.spec, r.stato, r.problema, r.orari, r.intervallo, coalesce(r.orari, $3::smallint[]) as ore, coalesce(r.intervallo, $4::smallint) as ogni, r.scade_il as "scadeIl", r.creata_il as "creataIl",
       coalesce((select array_agg(canale_id::text) from ricerche_canali where ricerca_id = r.id), '{}') as canali,
       (select count(*)::int from riscontri x where x.ricerca_id = r.id and x.esito = 'avviso' and not x.iniziale and x.non_centra_il is null and x.visto_il is null) as nuovi,
       (select count(*)::int from riscontri x where x.ricerca_id = r.id and x.esito = 'avviso' and x.non_centra_il is null) as trovati,
@@ -76,7 +76,10 @@ export async function ricerche(ctx: Contesto, u: Utente, id: string | null = nul
       (select a.foto from riscontri x join annunci a on a.id = x.annuncio_id where x.ricerca_id = r.id and x.esito = 'avviso' and a.foto is not null order by x.trovato_il desc, x.punti desc limit 1) as foto
     from ricerche r left join lateral (select max(q.ultimo_il) as ultimo, min(q.prossimo_il) as prossimo, bool_and(rp.avviata_il is not null) as pronta, bool_or(q.forse_persi) as persi
       from ricerche_piani rp join piani q on q.id = rp.piano_id where rp.ricerca_id = r.id) p on true
-    where r.utente_id = $1 and ($2::uuid is null or r.id = $2) order by (r.stato = 'attiva') desc, r.creata_il desc`, [u.id, id]);
+    where r.utente_id = $1 and ($2::uuid is null or r.id = $2) order by (r.stato = 'attiva') desc, r.creata_il desc`, [u.id, id, u.orari, u.intervallo]);
+  // Se il tetto non basta per tutte, chi chiede di più lo deve sapere.
+  const { giri } = await ritmo(ctx.db, ctx.cfg.vinted.pagineGiorno);
+  return voci.map((r) => ({ ...r, giri: giri !== null && lettureAlGiorno(r.ore, r.ogni) > giri ? giri : null }));
 }
 
 export type StatoMarketplace = { id: Fonte; nome: string; stato: string; motivo: string | null; finoA: string | null; accesa: boolean; ultima: string | null; nota: string };
@@ -112,13 +115,12 @@ export async function dashboard(ctx: Contesto, u: Utente, giorni: number): Promi
   const canali = await ctx.db.q<{ tipo: string; stato: string; etichetta: string; motivo: string | null }>('select tipo, stato, etichetta, motivo from canali where utente_id = $1', [u.id]);
   const falliti = await ctx.db.uno<{ n: number }>(`select count(*)::int as n from avvisi where utente_id = $1 and stato = 'fallito' and creato_il > $2`, [u.id, new Date(ora.getTime() - 2 * 86_400_000)]);
   const prossimo = await ctx.db.uno<{ quando: Date | null; incorso: boolean | null }>(`select min(p.prossimo_il) as quando, bool_or(p.in_corso_da is not null) as incorso from piani p join ricerche_piani rp on rp.piano_id = p.id join ricerche r on r.id = rp.ricerca_id where r.utente_id = $1 and r.stato = 'attiva'`, [u.id]);
-  const piani = await pianiAttivi(ctx.db);
   const battito = await leggiImpostazione(ctx, 'battito');
   return {
     numeri, andamento: await andamento(ctx, u, giorni), giornata: await giornata(ctx, u), prossimo: prossimo?.quando ?? null, inCorso: prossimo?.incorso === true,
     marketplace: await marketplace(ctx, u), ultimi: (await trovati(ctx, u, { vista: 'avvisi', n: 4 })).voci,
     canali: { telegram: canali.some((c) => ['telegram', 'gruppo'].includes(c.tipo) && c.stato === 'attivo'), email: canali.filter((c) => c.tipo === 'email' && c.stato === 'attivo').length, browser: canali.some((c) => c.tipo === 'browser' && c.stato === 'attivo'), guasti: canali.filter((c) => c.stato === 'guasto').map((c) => ({ tipo: c.tipo, etichetta: c.etichetta, motivo: c.motivo })) },
-    avvisiFalliti: falliti?.n ?? 0, giri: giriAlGiorno(piani, ctx.cfg.vinted.pagineGiorno), lavoroVivo: battito !== null && ora.getTime() - Date.parse(battito) < 120_000,
+    avvisiFalliti: falliti?.n ?? 0, giri: (await ritmo(ctx.db, ctx.cfg.vinted.pagineGiorno)).giri, lavoroVivo: battito !== null && ora.getTime() - Date.parse(battito) < 120_000,
   };
 }
 
