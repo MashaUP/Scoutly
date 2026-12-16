@@ -13,7 +13,7 @@ import { ErroreRichiesta, cambiaStato, chiediAnteprima, controllaSpec, salvaRice
 import type { PaginaSalvata } from '../motore/valuta.ts';
 import { usaCodice } from './canali.ts';
 import { h } from './modelli.ts';
-import { manda, modifica, telegram, type Pulsante } from './telegram.ts';
+import { ErroreTelegram, manda, modifica, taceFino, telegram, type Pulsante } from './telegram.ts';
 
 type Chat = { id: number; type: 'private' | 'group' | 'supergroup' | 'channel'; title?: string; first_name?: string };
 type Persona = { id: number; first_name?: string; username?: string };
@@ -119,6 +119,7 @@ const riga = (s: Spec): string => [s.altriNomi.length && `anche «${s.altriNomi.
 export async function avanzaBozze(ctx: Contesto): Promise<void> {
   const pronte = await ctx.db.q<{ id: string; chat: string; messaggio: string; spec: Spec; letture: string[] }>(`select b.* from bozze b where b.stato = 'lettura' and not exists (select 1 from letture l where l.id = any(b.letture) and l.stato in ('in_coda', 'in_corso'))`);
   for (const b of pronte) {
+    if (taceFino(ctx, b.chat)) continue;
     const presa = await ctx.db.uno(`update bozze set stato = 'pronta' where id = $1 and stato = 'lettura' returning id`, [b.id]);
     if (!presa) continue;
     const letture = await ctx.db.q<{ stato: string; errore: string | null; risultati: PaginaSalvata | null }>('select stato, errore, risultati from letture where id = any($1::uuid[])', [b.letture]);
@@ -134,7 +135,11 @@ export async function avanzaBozze(ctx: Contesto): Promise<void> {
       testo = [titolo, '', `Risultati individuati: <b>${n.individuati}</b>`, `Corrispondenze precise: <b>${n.precise}</b>`, `Corrispondenze parziali: <b>${n.parziali}</b>`, `Risultati esclusi: <b>${n.escluse}</b>`,
         ...(esempi.length ? ['', 'Adesso ci sono:', ...esempi] : []), '', 'Ti avviso solo per quelli nuovi.'].join('\n');
     }
-    await modifica(ctx, b.chat, b.messaggio, testo, [[{ text: 'Attiva la ricerca', callback_data: `att:${b.id}` }, { text: 'Annulla', callback_data: `ann:${b.id}` }]]).catch((e) => annota(ctx, 'bot', e));
+    await modifica(ctx, b.chat, b.messaggio, testo, [[{ text: 'Attiva la ricerca', callback_data: `att:${b.id}` }, { text: 'Annulla', callback_data: `ann:${b.id}` }]]).catch(async (e) => {
+      // Se Telegram chiede di aspettare l'anteprima arriva al giro dopo, invece di restare «Guardo su Vinted…».
+      if (e instanceof ErroreTelegram && e.codice === 429) await ctx.db.q(`update bozze set stato = 'lettura' where id = $1 and stato = 'pronta'`, [b.id]);
+      else await annota(ctx, 'bot', e);
+    });
   }
 }
 

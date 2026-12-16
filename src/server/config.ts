@@ -19,7 +19,7 @@ export type Config = {
   gestori: string[];
   contatto: string | null;
   google: { id: string; segreto: string; emittente: string } | null;
-  telegram: { token: string | null; api: string };
+  telegram: { token: string | null; api: string; spazioMs: { chat: number; gruppo: number } };
   gmail: { indirizzo: string | null; password: string | null; smtp: { host: string; porta: number; tls: boolean }; imap: { host: string; porta: number; tls: boolean } };
   vinted: { intervalloSec: number; pagineGiorno: number; attesaMs: number; base: string | null };
 };
@@ -71,7 +71,9 @@ export async function leggiConfig(env: Ambiente = process.env): Promise<Config> 
     chiave: pulito('SCOUTLY_CHIAVE') ?? (modo === 'casa' ? await chiaveDiCasa(dati) : manca('SCOUTLY_CHIAVE')),
     gestori: (pulito('SCOUTLY_GESTORI') ?? '').toLowerCase().split(/[,;\s]+/).filter(Boolean),
     contatto: pulito('SCOUTLY_CONTATTO'),
-    telegram: { token: pulito('TELEGRAM_TOKEN'), api: finto('TELEGRAM_API') ?? 'https://api.telegram.org' },
+    telegram: { token: pulito('TELEGRAM_TOKEN'), api: finto('TELEGRAM_API') ?? 'https://api.telegram.org',
+      // Telegram: un messaggio al secondo per chat, venti al minuto per gruppo. Nei test niente attese, salvo dove si provano.
+      spazioMs: prova ? { chat: 0, gruppo: 0 } : { chat: 1100, gruppo: 3100 } },
     gmail: {
       indirizzo: pulito('GMAIL_INDIRIZZO'), password: pulito('GMAIL_PASSWORD')?.replace(/\s+/g, '') ?? null,
       smtp: posta(finto('SMTP_FINTO'), 465, 'smtp.gmail.com'), imap: posta(finto('IMAP_FINTO'), 993, 'imap.gmail.com'),

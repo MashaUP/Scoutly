@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { mondo, spec, type Mondo } from '../aiuti.ts';
+import { mondo, spec, type Mondo, VERSIONE } from '../aiuti.ts';
 import { consegna } from '../../src/server/avvisi/coda.ts';
 import { statoFonte, riprendiFonte } from '../../src/server/motore/fonti.ts';
 import { AGENTE, passo, recuperaInterrotte } from '../../src/server/motore/lettore.ts';
@@ -96,7 +96,7 @@ describe('motore', () => {
     for (const r of m.vinted.richieste) {
       assert.equal(r.metodo, 'GET');
       assert.equal(r.biscotti, undefined);
-      assert.ok(r.agente.startsWith(`${AGENTE}/0.1.0`) && !/mozilla|chrome/i.test(r.agente), r.agente);
+      assert.ok(r.agente.startsWith(`${AGENTE}/${VERSIONE}`) && !/mozilla|chrome/i.test(r.agente), r.agente);
     }
     assert.equal(m.vinted.letture[0]!.parametri.get('order'), 'newest_first');
   });

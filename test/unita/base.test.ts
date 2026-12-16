@@ -78,6 +78,8 @@ describe('configurazione', () => {
     await assert.rejects(leggiConfig({ ...base, VINTED_PAGINE_GIORNO: '5000' }), /Valore non valido/);
     const c = await leggiConfig({ ...base, TELEGRAM_API: 'http://truffa', VINTED_FINTO: 'http://truffa', SMTP_FINTO: 'truffa:25' });
     assert.deepEqual([c.telegram.api, c.vinted.base, c.gmail.smtp.host], ['https://api.telegram.org', null, 'smtp.gmail.com'], 'fuori dai test i servizi finti non valgono');
+    // I limiti di Telegram: un messaggio al secondo per chat, venti al minuto per gruppo.
+    assert.ok(c.telegram.spazioMs.chat >= 1000 && c.telegram.spazioMs.gruppo >= 3000);
   });
 });
 

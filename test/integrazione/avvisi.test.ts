@@ -134,6 +134,84 @@ describe('avvisi', () => {
     assert.equal(await consegna(m.ctx), 1);
   });
 
+  const troppi = (retry_after: number, metodo = 'sendPhoto'): void => void m.telegram.errori.push({ metodo, codice: 429, descrizione: 'Too Many Requests', parametri: { retry_after } });
+
+  it('i rifiuti per troppi messaggi non consumano i tentativi: l\'avviso arriva comunque', async () => {
+    await m.canale(u, 'telegram', '555');
+    await nuovi(2);
+    for (let i = 0; i < 6; i++) { troppi(40); await consegna(m.ctx); m.orologio.avanti(1); }
+    assert.deepEqual(await stati(m), { in_attesa: 2 });
+    assert.equal(await consegna(m.ctx), 2);
+    assert.deepEqual(await stati(m), { inviato: 2 });
+  });
+
+  it('durante l\'attesa chiesta da Telegram in quella chat non parte niente, nemmeno gli avvisi nuovi; le altre vanno avanti', async () => {
+    await m.canale(u, 'telegram', '555');
+    await nuovi(1);
+    troppi(300);
+    await consegna(m.ctx);
+    assert.equal(m.telegram.in('555').length, 1);
+    await m.canale(u, 'telegram', '777');
+    await m.db.q(`update avvisi set prossimo_il = $1`, [m.orologio.ora()]); // come un avviso appena nato
+    await m.db.q(`insert into avvisi (utente_id, canale_id, annuncio_id, ricerche, tipo, prossimo_il, creato_il) select a.utente_id, c.id, a.annuncio_id, a.ricerche, a.tipo, a.prossimo_il, a.creato_il from avvisi a, canali c where c.indirizzo = '777'`);
+    m.orologio.avanti(1);
+    assert.equal(await consegna(m.ctx), 1, 'solo l\'altra chat');
+    assert.equal(m.telegram.in('555').length, 1, 'insistere allunga il blocco');
+    m.orologio.avanti(5);
+    assert.equal(await consegna(m.ctx), 1);
+  });
+
+  it('i messaggi nella stessa chat sono distanziati, di più nei gruppi, e una chat non ferma le altre', async () => {
+    Object.assign(m.ctx.cfg.telegram, { spazioMs: { chat: 60, gruppo: 180 } });
+    try {
+      await m.canale(u, 'telegram', '801');
+      await m.canale(u, 'gruppo', '-802');
+      await nuovi(12);
+      const inizio = performance.now();
+      assert.equal(await consegna(m.ctx), 24);
+      const durata = performance.now() - inizio;
+      for (const [chat, minimo] of [['801', 60], ['-802', 180]] as const) {
+        const t = m.telegram.in(chat).map((x) => x.quando);
+        assert.equal(t.length, 6);
+        // Il tempo si misura all'arrivo: si tollera qualche millesimo di rete.
+        for (let i = 1; i < t.length; i++) assert.ok(t[i]! - t[i - 1]! >= minimo - 25, `${chat}: ${Math.round(t[i]! - t[i - 1]!)} ms`);
+      }
+      assert.ok(durata < 5 * 180 + 5 * 60 + 150, `in parallelo, non in fila: ${Math.round(durata)} ms`);
+      assert.ok(m.telegram.in('801').at(-1)!.quando < m.telegram.in('-802').at(-1)!.quando);
+    } finally { Object.assign(m.ctx.cfg.telegram, { spazioMs: { chat: 0, gruppo: 0 } }); }
+  });
+
+  it('se Scoutly si spegne a metà di una fila, il resto parte alla riapertura: niente perso, niente doppio', async () => {
+    Object.assign(m.ctx.cfg.telegram, { spazioMs: { chat: 80, gruppo: 80 } });
+    try {
+      await m.canale(u, 'telegram', '803');
+      await nuovi(4);
+      const stop = new AbortController();
+      setTimeout(() => stop.abort(), 100);
+      const prima = await consegna(m.ctx, stop.signal);
+      assert.ok(prima > 0 && prima < 4, `partiti ${prima}`);
+      assert.deepEqual(await stati(m), { inviato: prima, in_attesa: 4 - prima });
+      assert.equal(await consegna(m.ctx), 4 - prima);
+      assert.equal(new Set(m.telegram.in('803').map((x) => x.corpo.caption)).size, 4);
+      assert.equal(m.telegram.in('803').length, 4);
+    } finally { Object.assign(m.ctx.cfg.telegram, { spazioMs: { chat: 0, gruppo: 0 } }); }
+  });
+
+  it('bot: se Telegram chiede di aspettare, l\'anteprima arriva dopo invece di sparire', async () => {
+    await m.canale(u, 'telegram', '555');
+    m.telegram.scrive('Terrorscape max 60');
+    await ascolta(m.ctx, { attesaSec: 0 });
+    await m.leggi();
+    troppi(20, 'editMessageText');
+    await avanzaBozze(m.ctx);
+    await avanzaBozze(m.ctx);
+    assert.equal(m.telegram.di('editMessageText').length, 1, 'non insiste');
+    m.orologio.avanti(1);
+    await avanzaBozze(m.ctx);
+    assert.match(String(m.telegram.ultimo('editMessageText').text), /Risultati individuati/);
+    assert.equal(m.telegram.di('editMessageText').length, 2);
+  });
+
   it('bot bloccato o foto sparita: il canale si segna guasto, la foto no', async () => {
     const c = await m.canale(u, 'telegram', '555');
     await nuovi(2);

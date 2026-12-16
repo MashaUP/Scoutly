@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { Page } from 'playwright-core';
+import { VERSIONE } from '../aiuti.ts';
 import { TOKEN_FINTO } from '../finti/telegram.ts';
 import { foto, palco, sborda, type Palco } from './aiuti.ts';
 
@@ -74,7 +75,7 @@ describe('A casa', () => {
     await pagina.getByText('Report copiato').waitFor();
     const t = await pagina.evaluate(() => navigator.clipboard.readText());
     const r = JSON.parse(t) as Record<string, unknown>;
-    assert.deepEqual([r.app, r.versione, r.pagina, r.modo], ['Scoutly', '0.1.0', '0.1.0', 'casa']);
+    assert.deepEqual([r.app, r.versione, r.pagina, r.modo], ['Scoutly', VERSIONE, VERSIONE, 'casa']);
     assert.doesNotMatch(t, /Andrea|Giochi da tavolo|HeroQuest|AAFinto|chiave/i);
   });
 

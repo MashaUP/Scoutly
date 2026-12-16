@@ -3,7 +3,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-export type Chiamata = { metodo: string; corpo: Record<string, unknown> };
+export type Chiamata = { metodo: string; corpo: Record<string, unknown>; quando: number };
 export const TOKEN_FINTO = '123456789:AAFintoFintoFintoFintoFintoFintoFin';
 
 export class TelegramFinto {
@@ -31,7 +31,7 @@ export class TelegramFinto {
         setTimeout(() => manda(200, { ok: true, result: this.coda.filter((x) => (x as { update_id: number }).update_id >= da) }), 150);
         return undefined;
       }
-      this.chiamate.push({ metodo, corpo });
+      this.chiamate.push({ metodo, corpo, quando: performance.now() });
       const e = this.errori.findIndex((x) => x.metodo === metodo);
       if (e >= 0) { const [x] = this.errori.splice(e, 1); return manda(x!.codice, { ok: false, error_code: x!.codice, description: x!.descrizione, ...(x!.parametri ? { parameters: x!.parametri } : {}) }); }
       if (metodo === 'getMe') return manda(200, { ok: true, result: { id: 1, is_bot: true, username: 'ScoutlyProvaBot', first_name: 'Scoutly' } });
@@ -55,6 +55,8 @@ export class TelegramFinto {
   }
   esce(chat: object): void { this.coda.push({ update_id: this.#u++, my_chat_member: { chat, new_chat_member: { status: 'kicked' } } }); }
   di(metodo: string): Chiamata[] { return this.chiamate.filter((c) => c.metodo === metodo); }
+  /** I messaggi arrivati in una chat, in ordine. */
+  in(chat: string): Chiamata[] { return this.chiamate.filter((c) => c.metodo.startsWith('send') && String(c.corpo.chat_id) === chat); }
   ultimo(metodo: string): Record<string, unknown> { return this.di(metodo).at(-1)?.corpo ?? {}; }
   pulsanti(c: Record<string, unknown>): { text: string; url?: string; callback_data?: string }[] { return ((c.reply_markup as { inline_keyboard?: object[][] } | undefined)?.inline_keyboard ?? []).flat() as { text: string }[]; }
 }

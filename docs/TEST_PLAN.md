@@ -1,6 +1,6 @@
 # Cosa è provato e cosa no
 
-Numeri del 15 dicembre 2026, versione 0.1.0, su Linux con Node 22.23.5. Tutte le prove usano servizi finti: nessuna apre Vinted, Subito, Telegram o Google.
+Numeri del 16 dicembre 2026, versione 0.1.1, su Linux con Node 22.23.5. Tutte le prove usano servizi finti: nessuna apre Vinted, Subito, Telegram o Google.
 
 ## Come si lanciano
 
@@ -20,12 +20,12 @@ TEST_DATABASE_URL=postgres://… npm run integrazione    # le stesse su PostgreS
 | Unità: Vinted e Subito | 17/17 | link e filtri, lettura della pagina, robots.txt, email di Subito (forma dedotta) |
 | Unità: base | 10/10 | fasce orarie e ore di silenzio, cifratura, link firmati, configurazione |
 | Integrazione: motore | 19/19 | punto di partenza, letture condivise, pausa di 30 secondi, stop ai blocchi, ribassi, riavvio a metà |
-| Integrazione: avvisi | 18/18 | più email, conferme, Telegram e gruppi, ore di silenzio, nessun doppione, «Non c'entra» |
+| Integrazione: avvisi | 23/23 | più email, conferme, Telegram e gruppi, messaggi distanziati, «troppi messaggi», ore di silenzio, nessun doppione, «Non c'entra» |
 | Integrazione: pagina e accesso | 18/18 | Google, ognuno vede solo il suo, richieste cattive, cancellazione dell'account |
 | Integrazione: casella e notifiche | 4/4 | lettura della posta inoltrata, notifiche cifrate |
 | Integrazione: avvio | 3/3 | due processi insieme, due Scoutly sugli stessi dati, configurazione sbagliata |
-| **Unità e integrazione** | **108/108** | con PGlite, il database di casa |
-| Integrazione su PostgreSQL 16 | 62/62 | il database del server (in Docker sarà il 17) |
+| **Unità e integrazione** | **113/113** | con PGlite, il database di casa |
+| Integrazione su PostgreSQL 16 | 67/67 | il database del server (in Docker sarà il 17) |
 | Nel browser (Chromium) | 36/36 | vedi sotto |
 
 Nel browser, con clic veri sulla pagina:

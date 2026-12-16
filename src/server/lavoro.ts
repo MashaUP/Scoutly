@@ -18,7 +18,8 @@ export function avviaLavoro(ctx: Contesto): { ferma: () => Promise<void> } {
 
   const compiti: Compito[] = [
     { nome: 'lettore', ogniMs: 1000, fai: () => passo(ctx) },
-    { nome: 'consegna', ogniMs: 2000, fai: async () => { await avanzaBozze(ctx); await consegna(ctx); } },
+    { nome: 'bozze', ogniMs: 2000, fai: () => avanzaBozze(ctx) },
+    { nome: 'consegna', ogniMs: 2000, fai: (segnale) => consegna(ctx, segnale) },
     { nome: 'telegram', ogniMs: 500, fai: async (segnale) => {
       const { telegram: token } = await ctx.servizi();
       if (!token) { await aspetta(15_000, undefined, { signal: segnale }); return; }

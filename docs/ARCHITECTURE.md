@@ -36,6 +36,8 @@ Il codice è lo stesso: cambia `SCOUTLY_MODO`. Le stesse prove girano sui due da
 5. **Giudizio.** `giudica()` dà un punteggio su 100 e un motivo per ogni decisione. La prima lettura, o l'anteprima fresca, è il punto di partenza: niente avvisi per quello che c'era già.
 6. **Avvisi.** Uno per canale e per annuncio, anche se lo trovano due ricerche. Telegram e browser subito (o alla fine delle ore di silenzio), le email raccolte in un messaggio per giro.
 
+La coda sta nella tabella `avvisi`: un avviso resta «in attesa» finché il canale non conferma, quindi un riavvio non lo perde. Su Telegram il ritmo lo tiene `telegram()`: 1,1 secondi tra due messaggi nella stessa chat, 3,1 nei gruppi (il limite è venti al minuto), circa 25 al secondo in tutto. A un 429 tace tutta la chat per il tempo indicato in `retry_after`, senza consumare tentativi per dodici ore. Il ritmo è in memoria: deve consegnare un solo processo `lavoro`.
+
 L'anteprima usa la stessa `giudica()` nel browser: per questo i numeri cambiano mentre si ritoccano le regole, senza altre letture. `coperta()` dice quando la pagina letta non basta più.
 
 ## Punteggio

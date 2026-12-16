@@ -1,4 +1,5 @@
 // La consegna. Ogni avviso parte una volta; se il canale non conferma si riprova tre volte in mezz'ora, poi resta in evidenza nell'app.
+// «Troppi messaggi» di Telegram non è un guasto: si aspetta quanto chiede e non conta come tentativo.
 
 import type { Motivo, TipoCanale } from '../../condiviso/tipi.ts';
 import { annota, type Contesto } from '../contesto.ts';
@@ -6,11 +7,13 @@ import { scrivi, testoErrore } from '../registro.ts';
 import { rifiutoDefinitivo, spedisci } from './email.ts';
 import { emailAvvisi, prezzoDi, telegramRiepilogo, telegramSingolo, type Voce } from './modelli.ts';
 import { iscrizioneFinita, notifica, type Iscrizione } from './push.ts';
-import { ErroreTelegram, manda, telegram } from './telegram.ts';
+import { ErroreTelegram, manda, taceFino, telegram } from './telegram.ts';
 
 const TENTATIVI_MIN = [1, 5, 24];
 const SINGOLI: Record<TipoCanale, number> = { telegram: 5, gruppo: 5, browser: 3, email: 0 };
 const ATTESA_EMAIL_MS = 2 * 3600_000;
+/** Oltre mezza giornata di «aspetta» qualcosa non va: da lì contano i tentativi. */
+const PAZIENZA_MS = 12 * 3600_000;
 
 type Canale = { id: string; utente_id: string; tipo: TipoCanale; indirizzo: string; segreti: string | null; stato: string };
 type RigaAvviso = {
@@ -26,23 +29,29 @@ const aVoce = (r: RigaAvviso): Voce => ({
 export const linkNonCentra = (ctx: Contesto, riscontro: string): string => `${ctx.cfg.url}/a/${ctx.cassaforte.firma({ t: 'r', r: riscontro }, 60)}`;
 export const linkDisiscrivi = (ctx: Contesto, canale: string): string | null => (ctx.cfg.modo === 'server' ? `${ctx.cfg.url}/disiscrivi/${ctx.cassaforte.firma({ t: 'd', c: canale }, 3650)}` : null);
 
-/** Manda quello che è pronto. Restituisce quanti avvisi sono partiti. */
-export async function consegna(ctx: Contesto): Promise<number> {
+/** Manda quello che è pronto. Restituisce quanti avvisi sono partiti. Con `stop` finisce il messaggio in corso e rimette in fila gli altri. */
+export async function consegna(ctx: Contesto, stop?: AbortSignal): Promise<number> {
   const ora = ctx.ora();
   // Chi era «in invio» quando il processo si è fermato si riprova: un doppione raro è meglio di un avviso perso.
   await ctx.db.q(`update avvisi set stato = 'in_attesa' where stato = 'in_invio' and prossimo_il < $1`, [new Date(ora.getTime() - 5 * 60_000)]);
   const canali = await ctx.db.q<Canale>(`select c.id, c.utente_id, c.tipo, c.indirizzo, c.segreti, c.stato from canali c where exists (select 1 from avvisi a where a.canale_id = c.id and a.stato = 'in_attesa' and a.prossimo_il <= $1) order by c.id limit 50`, [ora]);
   let partiti = 0;
-  for (const c of canali) {
-    try { partiti += await consegnaCanale(ctx, c); } catch (e) { await annota(ctx, 'consegna', e); }
-  }
+  const uno = async (c: Canale): Promise<void> => { try { const n = await consegnaCanale(ctx, c, stop); partiti += n; } catch (e) { await annota(ctx, 'consegna', e); } };
+  const suTelegram = (c: Canale): boolean => c.tipo === 'telegram' || c.tipo === 'gruppo';
+  // Su Telegram tra un messaggio e l'altro si aspetta: le chat vanno insieme, così un gruppo lento non ferma gli altri.
+  await Promise.all([...canali.filter(suTelegram).map(uno), (async () => { for (const c of canali.filter((x) => !suTelegram(x))) if (!stop?.aborted) await uno(c); })()]);
   return partiti;
 }
 
-async function consegnaCanale(ctx: Contesto, c: Canale): Promise<number> {
+async function consegnaCanale(ctx: Contesto, c: Canale, stop?: AbortSignal): Promise<number> {
   const ora = ctx.ora();
   if (c.stato !== 'attivo') {
     await ctx.db.q(`update avvisi set stato = 'annullato' where canale_id = $1 and stato = 'in_attesa'`, [c.id]);
+    return 0;
+  }
+  const fino = c.tipo === 'telegram' || c.tipo === 'gruppo' ? taceFino(ctx, c.indirizzo) : null;
+  if (fino) {
+    await ctx.db.q(`update avvisi set prossimo_il = $2 where canale_id = $1 and stato = 'in_attesa' and prossimo_il < $2`, [c.id, fino]);
     return 0;
   }
   // Email: un messaggio per giro. Finché le altre ricerche della persona sono in lettura, si aspetta (al massimo due ore).
@@ -69,6 +78,10 @@ async function consegnaCanale(ctx: Contesto, c: Canale): Promise<number> {
   const gruppi: RigaAvviso[][] = c.tipo === 'email' ? [vive] : [...vive.slice(0, SINGOLI[c.tipo]).map((r) => [r]), ...(vive.length > SINGOLI[c.tipo] ? [vive.slice(SINGOLI[c.tipo])] : [])];
   for (const [n, gruppo] of gruppi.entries()) {
     const singolo = n < SINGOLI[c.tipo];
+    if (stop?.aborted) {
+      await ctx.db.q(`update avvisi set stato = 'in_attesa' where id = any($1::uuid[])`, [gruppi.slice(n).flat().map((r) => r.id)]);
+      break;
+    }
     try {
       await segnaInviati(gruppo.map((r) => r.id), await inviaGruppo(ctx, c, gruppo.map(aVoce), singolo));
     } catch (e) {
@@ -140,6 +153,10 @@ async function fallito(ctx: Contesto, c: Canale, righe: RigaAvviso[], e: unknown
   }
   await annota(ctx, `consegna/${c.tipo}`, e);
   for (const r of righe) {
+    if (e instanceof ErroreTelegram && e.codice === 429 && ora.getTime() - r.creato_il.getTime() < PAZIENZA_MS) {
+      await ctx.db.q(`update avvisi set stato = 'in_attesa', errore = $2, prossimo_il = $3 where id = $1`, [r.id, messaggio, new Date(ora.getTime() + (e.attesaSec ?? 30) * 1000 + 1000)]);
+      continue;
+    }
     const n = r.tentativi + 1;
     if (n > TENTATIVI_MIN.length) await ctx.db.q(`update avvisi set stato = 'fallito', tentativi = $2, errore = $3 where id = $1`, [r.id, n, messaggio]);
     else {

@@ -3,6 +3,7 @@
 process.env.NODE_ENV = 'test';
 
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { SPEC_VUOTA, type Spec } from '../src/condiviso/tipi.ts';
 import { leggiConfig } from '../src/server/config.ts';
 import { creaContesto, type Contesto } from '../src/server/contesto.ts';
@@ -15,6 +16,8 @@ import { TelegramFinto, TOKEN_FINTO } from './finti/telegram.ts';
 import { VintedFinto } from './finti/vinted.ts';
 
 zittisci(true);
+
+export const VERSIONE = (JSON.parse(readFileSync(new URL('../version.json', import.meta.url), 'utf8')) as { version: string }).version;
 
 export class Orologio {
   t: number;
@@ -53,7 +56,7 @@ export async function mondo(opzioni: { quando?: string; env?: Record<string, str
     SMTP_FINTO: posta.indirizzo, IMAP_FINTO: imap.indirizzo, VINTED_FINTO: vinted.base, VINTED_INTERVALLO_SEC: '30', VINTED_ATTESA_MS: '800', ...opzioni.env,
   });
   const db = await database();
-  const ctx = await creaContesto(cfg, '0.1.0', { db, ora: orologio.ora });
+  const ctx = await creaContesto(cfg, VERSIONE, { db, ora: orologio.ora });
   let n = 0;
   return {
     ctx, db, orologio, vinted, telegram, posta, imap,

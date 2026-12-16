@@ -1,11 +1,9 @@
 {
-  "version": "0.1.0",
-  "date": "2026-12-15",
+  "version": "0.1.1",
+  "date": "2026-12-16",
   "notes": [
-    "Prima versione: ricerche su Vinted negli orari scelti, senza account, con anteprima prima di attivarle.",
-    "Avvisi su Telegram (anche in un gruppo), via email a più indirizzi e nel browser.",
-    "Ricerche create scrivendo al bot di Telegram o incollando un link di Vinted.",
-    "«Non c'entra» sotto ogni avviso: propone la parola da escludere.",
-    "Subito tramite i suoi avvisi email inoltrati (da completare con un'email vera)."
+    "Avvisi su Telegram distanziati: un messaggio ogni secondo circa in chat, ogni tre nei gruppi.",
+    "Se Telegram chiede di aspettare, Scoutly aspetta e nessun avviso va perso.",
+    "L'anteprima chiesta al bot non resta più ferma su «Guardo su Vinted…» quando Telegram è occupato."
   ]
 }
