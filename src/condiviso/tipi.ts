@@ -1,8 +1,24 @@
 // Forme dei dati condivise tra server e interfaccia.
 
-export type Fonte = 'vinted' | 'subito';
-export const FONTI: readonly Fonte[] = ['vinted', 'subito'];
-export const NOME_FONTE: Record<Fonte, string> = { vinted: 'Vinted', subito: 'Subito' };
+export type Fonte = 'vinted' | 'ebay' | 'subito' | 'wallapop';
+export const FONTI: readonly Fonte[] = ['vinted', 'ebay', 'subito', 'wallapop'];
+export const NOME_FONTE: Record<Fonte, string> = { vinted: 'Vinted', ebay: 'eBay', subito: 'Subito', wallapop: 'Wallapop' };
+/** I nomi di dominio di ogni marketplace: «vinted.it.altro.com» non passa. */
+export const SITO_FONTE: Record<Fonte, RegExp> = {
+  vinted: /^(?:[a-z0-9-]+\.)*vinted\.(?:[a-z]{2,3}|co\.uk)$/,
+  ebay: /^(?:[a-z0-9-]+\.)*ebay\.(?:it|com|de|fr|es|at|be|ch|ie|nl|pl|ca|co\.uk|com\.au)$/,
+  subito: /^(?:[a-z0-9-]+\.)*subito\.it$/,
+  wallapop: /^(?:[a-z0-9-]+\.)*wallapop\.com$/,
+};
+/**
+ * Come Scoutly arriva agli annunci di ogni marketplace.
+ * pagina: legge la pagina pubblica dei risultati. api: interfaccia ufficiale. posta: email che la persona inoltra. link: non legge niente, prepara la ricerca.
+ */
+export type Accesso = 'pagina' | 'api' | 'posta' | 'link';
+// eBay legge le pagine del sito; con le chiavi facoltative passa all'interfaccia ufficiale ('api', lo dice /api/marketplace).
+export const ACCESSO: Record<Fonte, Accesso> = { vinted: 'pagina', ebay: 'pagina', subito: 'posta', wallapop: 'link' };
+/** Dove la descrizione si può leggere. */
+export const CON_DESCRIZIONE: readonly Fonte[] = ['vinted', 'ebay'];
 
 /** Le cinque condizioni di Vinted, con il numero che il sito usa negli indirizzi (misurati il 15/12/2026). */
 export const CONDIZIONI = [
@@ -17,16 +33,53 @@ export const CONDIZIONI = [
 export type Modo = 'stretto' | 'equilibrato' | 'ampio';
 export const SOGLIA: Record<Modo, number> = { stretto: 90, equilibrato: 70, ampio: 50 };
 
-/** Cosa cerca una persona. È il contenuto di `ricerche.spec`. */
+/** Dove cercare le parole. */
+export type Ambito = 'titolo' | 'descrizione' | 'entrambi';
+export const NOME_AMBITO: Record<Ambito, string> = { titolo: 'Solo nel titolo', descrizione: 'Solo nella descrizione', entrambi: 'Nel titolo e nella descrizione' };
+
+/**
+ * Le regole di un marketplace che valgono più di quelle della ricerca. Un campo che manca vuol dire «come la ricerca».
+ * Per i prezzi `null` vuol dire «nessun limite» anche se la ricerca ne ha uno.
+ */
+export type Mercato = {
+  prezzoDa?: number | null;
+  prezzoA?: number | null;
+  ambito?: Ambito;
+  /** Minuti tra un controllo e l'altro, solo per questo marketplace. */
+  intervallo?: number | null;
+  /** Se falso gli annunci si registrano ma non partono avvisi. */
+  notifiche?: boolean;
+  /** eBay: aste, «Compralo subito» o tutti. */
+  vendita?: 'tutte' | 'asta' | 'subito';
+  /** eBay: paese in cui si trova l'oggetto (ISO 3166, due lettere); null = ovunque. */
+  paese?: string | null;
+  /** eBay: solo con spedizione gratuita. */
+  spedizioneGratis?: boolean;
+  /** eBay e Wallapop: nuovo, usato o tutti. */
+  stato?: 'tutti' | 'nuovo' | 'usato';
+};
+
+/** Cosa cerca una persona. È il contenuto di `ricerche.spec`. Lo schema 1 (fino alla 0.2.0) si legge con `aggiornaSpec`. */
 export type Spec = {
-  schema: 1;
+  schema: 2;
   /** Nome dell'oggetto. Può mancare solo se c'è un link con i filtri o una categoria. */
   nome: string;
   altriNomi: string[];
   /** Edizione, capacità, colore…: se c'è dà più punti, se è diversa ne toglie. */
   variante: string;
+  /** AND: devono esserci tutte. */
   obbligatorie: string[];
+  /** OR: basta una. */
+  alternative: string[];
+  /** NOT: nessuna. */
   escluse: string[];
+  /** Il nome solo come frase esatta, parola per parola. */
+  esatta: boolean;
+  /** Accetta piccoli errori di battitura nel nome. */
+  tolleranza: boolean;
+  /** Singolare e plurale, e le traduzioni note delle parole obbligatorie, alternative ed escluse. */
+  varianti: boolean;
+  ambito: Ambito;
   /** Centesimi. */
   prezzoDa: number | null;
   prezzoA: number | null;
@@ -40,12 +93,14 @@ export type Spec = {
   fonti: Fonte[];
   /** Indirizzo di una ricerca Vinted, già ripulito. */
   link: string | null;
+  /** Regole per marketplace, anche di quelli spenti: se li riaccendi ritrovi le scelte. */
+  mercati: Partial<Record<Fonte, Mercato>>;
 };
 
 export const SPEC_VUOTA: Spec = {
-  schema: 1, nome: '', altriNomi: [], variante: '', obbligatorie: [], escluse: [],
+  schema: 2, nome: '', altriNomi: [], variante: '', obbligatorie: [], alternative: [], escluse: [], esatta: false, tolleranza: true, varianti: true, ambito: 'titolo',
   prezzoDa: null, prezzoA: null, condizioni: [], categoria: null,
-  senzaAccessori: true, senzaEspansioni: false, modo: 'equilibrato', fonti: ['vinted'], link: null,
+  senzaAccessori: true, senzaEspansioni: false, modo: 'equilibrato', fonti: ['vinted'], link: null, mercati: {},
 };
 
 /** Un annuncio come lo legge un connettore: niente dati di chi vende. */
@@ -61,6 +116,12 @@ export type AnnuncioLetto = {
   valuta: string;
   foto: string | null;
   promosso: boolean;
+  /** `undefined` o `null`: non letta. Il testo serve solo per il confronto e non si conserva. */
+  descrizione?: string | null;
+  pubblicatoIl?: string | null;
+  luogo?: string | null;
+  /** eBay: asta o prezzo fisso. */
+  vendita?: 'asta' | 'subito' | null;
 };
 
 export type Motivo = { tipo: 'ok' | 'dubbio' | 'no'; testo: string };
@@ -75,11 +136,39 @@ export type Giudizio = {
   punti: number;
   motivi: Motivo[];
   etichette: string[];
+  /** Il titolo non basta e la descrizione non è stata letta: leggendola si potrebbe decidere. */
+  serveDescrizione?: boolean;
 };
+
+/** Quanto conta un annuncio. Alta: corrisponde in pieno. Media: in parte. Bassa: da controllare. */
+export type Priorita = 'alta' | 'media' | 'bassa';
+export const NOME_PRIORITA: Record<Priorita, string> = { alta: 'Corrisponde in pieno', media: 'Corrisponde in parte', bassa: 'Da controllare' };
+/** Dai punti, con le stesse soglie dei modi: stretto avvisa per l'alta, equilibrato anche per la media, ampio anche per la bassa. */
+export function priorita(g: { esito: Esito; punti: number }): Priorita | null {
+  if (g.esito === 'scartato') return null;
+  if (g.punti >= SOGLIA.stretto) return 'alta';
+  return g.punti >= SOGLIA.equilibrato ? 'media' : 'bassa';
+}
 
 export type TipoCanale = 'email' | 'telegram' | 'gruppo' | 'browser';
 export type StatoCanale = 'da_confermare' | 'attivo' | 'rifiutato' | 'guasto';
 export type StatoFonte = 'attiva' | 'pausa' | 'ferma' | 'manuale' | 'spenta';
+
+/** Lo stato di un marketplace come lo vede chi usa Scoutly. */
+export type StatoMercato = 'attivo' | 'in_pausa' | 'in_esecuzione' | 'non_disponibile' | 'errore' | 'autenticazione' | 'non_configurato' | 'solo_link';
+export const NOME_STATO_MERCATO: Record<StatoMercato, string> = {
+  attivo: 'Attivo', in_pausa: 'In pausa', in_esecuzione: 'Sta controllando', non_disponibile: 'Temporaneamente non disponibile',
+  errore: 'Errore di connessione', autenticazione: 'Accesso da rifare', non_configurato: 'Non configurato', solo_link: 'Solo link',
+};
+
+/** Stato di un annuncio per chi l'ha trovato. */
+export type StatoAnnuncio = 'nuovo' | 'visto' | 'preferito' | 'ignorato' | 'acquistato';
+/** Disponibilità verificata sul marketplace. «non_vista» non è una verifica: dice solo da quando non compare più. */
+export type Disponibilita = 'disponibile' | 'riservato' | 'chiuso' | 'rimosso';
+export const NOME_DISPONIBILITA: Record<Disponibilita, string> = { disponibile: 'Ancora disponibile', riservato: 'Riservato', chiuso: 'Venduto o chiuso', rimosso: 'Rimosso' };
+
+/** Etichette che chi usa Scoutly mette agli annunci: queste sono proposte, se ne possono scrivere altre. */
+export const TAG_PROPOSTI = ['Interessante', 'Da valutare', 'Da acquistare', 'Da confrontare'] as const;
 
 /** Primo livello delle categorie di Vinted (misurato il 15/12/2026): basta finché la prima lettura non porta l'elenco completo. */
 export const CATEGORIE_BASE = [

@@ -1,106 +1,136 @@
-// Il giro: una pagina di Vinted alla volta, con calma. Prima le anteprime di chi sta aspettando, poi le ricerche in orario.
+// Il giro: una richiesta alla volta per ogni marketplace letto, con calma. Prima le anteprime di chi sta aspettando, poi le ricerche
+// in orario, poi, se avanza tempo e tetto, le pagine dei singoli annunci (descrizioni da leggere, preferiti da ricontrollare).
+// Ogni marketplace ha il suo ciclo e il suo stato: un errore su eBay non tocca Vinted, e viceversa.
 
+import { NOME_FONTE } from '../../condiviso/tipi.ts';
 import { annota, type Contesto } from '../contesto.ts';
+import { AGENTE, VINTED, type Connettore, type Dettaglio, type PaginaLetta } from '../fonti/connettori.ts';
 import { ErroreFonte } from '../fonti/errori.ts';
-import { robotsPermette } from '../fonti/robots.ts';
-import { controllaBlocco, leggiRicerca, scarica, type Categoria, type Lettore, type PaginaVinted } from '../fonti/vinted.ts';
+import type { Categoria } from '../fonti/vinted.ts';
 import { scrivi } from '../registro.ts';
 import { avvisaGestori } from '../avvisi/gestori.ts';
-import { contaPagina, domattina, fermaFonte, pagineOggi, statoFonte } from './fonti.ts';
-import { aggiornaProssimo } from './ricerche.ts';
-import { registraPagina, type PaginaSalvata } from './valuta.ts';
+import { contaPagina, domattina, fermaFonte, statoFonte, usoOggi } from './fonti.ts';
+import { aggiornaProssimo, riserva, ritmo } from './ricerche.ts';
+import { registraDettaglio, registraPagina, type PaginaSalvata } from './valuta.ts';
 
-export const AGENTE = 'Scoutly';
+export { AGENTE };
 const TENTATIVI_MIN = [1, 5, 30];
 const ERRORI_PRIMA_DELLA_PAUSA = 5;
 const INTERROTTA_DOPO_MS = 5 * 60_000;
+/** Pagine di annunci illeggibili di fila prima di smettere di leggerle fino al giorno dopo. */
+const DETTAGLI_ROTTI = 5;
 
-export const lettoreDi = (ctx: Contesto): Lettore => ({
-  // Si presenta per quello che è: nessun nome di browser.
-  agente: `${AGENTE}/${ctx.versione} (${ctx.cfg.modo === 'server' ? `+${ctx.cfg.url}` : 'uso personale'})`,
-  attesaMs: ctx.cfg.vinted.attesaMs, base: ctx.cfg.vinted.base,
-});
-
-type Lavoro = { tipo: 'richiesta'; letturaId: string; pianoId: string | null; indirizzo: string } | { tipo: 'giro'; letturaId: string; pianoId: string; indirizzo: string };
+type Lavoro =
+  | { tipo: 'richiesta'; letturaId: string; pianoId: string | null; indirizzo: string }
+  | { tipo: 'giro'; letturaId: string; pianoId: string; indirizzo: string }
+  | { tipo: 'dettaglio'; letturaId: string; annuncioId: string; idEsterno: string; indirizzo: string; preferito: boolean };
 
 /** Chi si è fermato a metà (un riavvio, un blackout) torna in coda. Le letture salvano tutto insieme, quindi non restano doppioni. */
 export async function recuperaInterrotte(ctx: Contesto, tutte = false): Promise<void> {
   const limite = tutte ? ctx.ora() : new Date(ctx.ora().getTime() - INTERROTTA_DOPO_MS);
   await ctx.db.q('update piani set in_corso_da = null where in_corso_da <= $1', [limite]);
-  await ctx.db.q(`update letture set stato = case when motivo = 'giro' then 'annullata' else 'in_coda' end, iniziata_il = null where stato = 'in_corso' and iniziata_il <= $1`, [limite]);
+  await ctx.db.q(`update letture set stato = case when motivo in ('giro', 'dettaglio') then 'annullata' else 'in_coda' end, iniziata_il = null where stato = 'in_corso' and iniziata_il <= $1`, [limite]);
 }
 
-/** Secondi da aspettare prima della prossima pagina. */
-export async function attesa(ctx: Contesto): Promise<number> {
-  const f = await statoFonte(ctx, 'vinted');
+const concessi = new WeakMap<Contesto, Map<string, { quando: number; n: number }>>();
+
+/**
+ * Pagine di singoli annunci concesse oggi: solo quelle che avanzano dopo le ricerche di tutti e la riserva per le anteprime,
+ * fino al tetto del marketplace. Così leggere descrizioni non toglie mai un giro a una ricerca. Si ricalcola ogni cinque minuti.
+ */
+async function dettagliConcessi(ctx: Contesto, c: Connettore): Promise<number> {
+  const mie = concessi.get(ctx) ?? new Map<string, { quando: number; n: number }>();
+  concessi.set(ctx, mie);
+  const noto = mie.get(c.fonte);
+  if (noto && Date.now() - noto.quando < 300_000) return noto.n;
+  const pagine = c.pagineGiorno(ctx);
+  const { previste } = await ritmo(ctx.db, c.fonte, pagine);
+  const n = Math.max(0, Math.min(c.dettagliGiorno(ctx), Math.floor(pagine - previste - riserva(pagine))));
+  mie.set(c.fonte, { quando: Date.now(), n });
+  return n;
+}
+
+/** Secondi da aspettare prima della prossima richiesta a questo marketplace. */
+export async function attesa(ctx: Contesto, c: Connettore = VINTED): Promise<number> {
+  const f = await statoFonte(ctx, c.fonte);
   if (!f.ultima_lettura) return 0;
-  return Math.max(0, Math.ceil(ctx.cfg.vinted.intervalloSec - (ctx.ora().getTime() - f.ultima_lettura.getTime()) / 1000));
+  return Math.max(0, Math.ceil(c.intervalloSec(ctx) - (ctx.ora().getTime() - f.ultima_lettura.getTime()) / 1000));
 }
 
-async function prendiLavoro(ctx: Contesto): Promise<Lavoro | null> {
+async function prendiLavoro(ctx: Contesto, c: Connettore, conDettagli: boolean): Promise<Lavoro | null> {
   const ora = ctx.ora();
   return ctx.db.tx(async (t) => {
     const l = await t.uno<{ id: string; piano_id: string | null; indirizzo: string }>(`update letture set stato = 'in_corso', iniziata_il = $1 where id = (
-      select id from letture where stato = 'in_coda' and fonte = 'vinted' order by creata_il limit 1 for update skip locked) returning id, piano_id, indirizzo`, [ora]);
+      select id from letture where stato = 'in_coda' and fonte = $2 and motivo <> 'dettaglio' order by creata_il limit 1 for update skip locked) returning id, piano_id, indirizzo`, [ora, c.fonte]);
     if (l) return { tipo: 'richiesta', letturaId: l.id, pianoId: l.piano_id, indirizzo: l.indirizzo };
     const p = await t.uno<{ id: string; indirizzo: string; chiave: string }>(`update piani set in_corso_da = $1 where id = (
-      select p.id from piani p where p.fonte = 'vinted' and p.prossimo_il <= $1 and p.in_corso_da is null
-      order by (select count(*) from ricerche_piani rp where rp.piano_id = p.id) desc, p.ultimo_il nulls first, p.prossimo_il limit 1 for update skip locked) returning id, indirizzo, chiave`, [ora]);
-    if (!p) return null;
-    const nuova = await t.uno<{ id: string }>(`insert into letture (fonte, piano_id, motivo, indirizzo, chiave, stato, creata_il, iniziata_il) values ('vinted', $1, 'giro', $2, $3, 'in_corso', $4, $4) returning id`, [p.id, p.indirizzo, p.chiave, ora]);
-    return { tipo: 'giro', letturaId: nuova!.id, pianoId: p.id, indirizzo: p.indirizzo };
+      select p.id from piani p where p.fonte = $2 and p.prossimo_il <= $1 and p.in_corso_da is null
+      order by (select count(*) from ricerche_piani rp where rp.piano_id = p.id) desc, p.ultimo_il nulls first, p.prossimo_il limit 1 for update skip locked) returning id, indirizzo, chiave`, [ora, c.fonte]);
+    if (p) {
+      const nuova = await t.uno<{ id: string }>(`insert into letture (fonte, piano_id, motivo, indirizzo, chiave, stato, creata_il, iniziata_il) values ($1, $2, 'giro', $3, $4, 'in_corso', $5, $5) returning id`, [c.fonte, p.id, p.indirizzo, p.chiave, ora]);
+      return { tipo: 'giro', letturaId: nuova!.id, pianoId: p.id, indirizzo: p.indirizzo };
+    }
+    if (!conDettagli) return null;
+    // Dopo ogni giro al massimo qualche pagina di annunci: le ricerche restano la prima cosa.
+    const dopoGiro = await t.uno<{ n: number }>(`select count(*)::int as n from letture where fonte = $1 and motivo = 'dettaglio'
+      and creata_il > coalesce((select max(creata_il) from letture where fonte = $1 and motivo = 'giro'), 'epoch')`, [c.fonte]);
+    if (dopoGiro!.n >= c.dettagliGiro(ctx)) return null;
+    const ricontrollo = new Date(ora.getTime() - c.ricontrolloMs);
+    // Prima le descrizioni che una ricerca aspetta (dalla più vecchia), poi i preferiti da ricontrollare.
+    const a = await t.uno<{ id: string; id_esterno: string; url: string; preferito: boolean }>(`select a.id, a.id_esterno, a.url, false as preferito from attese_descrizione d join annunci a on a.id = d.annuncio_id
+        where a.fonte = $1 and a.descrizione_letta_il is null and not a.svuotato and (d.tentata_il is null or d.tentata_il < $2) order by d.chiesta_il limit 1`, [c.fonte, new Date(ora.getTime() - 3600_000)])
+      ?? await t.uno<{ id: string; id_esterno: string; url: string; preferito: boolean }>(`select a.id, a.id_esterno, a.url, true as preferito from annunci a
+        where a.fonte = $1 and not a.svuotato and coalesce(a.disponibilita, '') not in ('chiuso', 'rimosso') and coalesce(a.disponibilita_il, a.ricontrollato_il) < $2
+        and exists (select 1 from riscontri r where r.annuncio_id = a.id and r.salvato_il is not null and r.acquistato_il is null) order by coalesce(a.disponibilita_il, a.ricontrollato_il) limit 1`, [c.fonte, ricontrollo]);
+    if (!a) return null;
+    await t.q('update attese_descrizione set tentata_il = $2 where annuncio_id = $1', [a.id, ora]);
+    const nuova = await t.uno<{ id: string }>(`insert into letture (fonte, motivo, annuncio_id, indirizzo, chiave, stato, creata_il, iniziata_il) values ($1, 'dettaglio', $2, $3, $4, 'in_corso', $5, $5) returning id`,
+      [c.fonte, a.id, a.url, `dettaglio|${c.fonte}|${a.id_esterno}`, ora]);
+    return { tipo: 'dettaglio', letturaId: nuova!.id, annuncioId: a.id, idEsterno: a.id_esterno, indirizzo: a.url, preferito: a.preferito };
   });
 }
 
-/** robots.txt si rilegge una volta al giorno. Se un giorno dicesse di no, Scoutly si ferma. */
-async function controllaRobots(ctx: Contesto, indirizzo: string, dati: Record<string, unknown>): Promise<void> {
-  const u = new URL(indirizzo);
-  const noti = (dati.robots ?? {}) as Record<string, { testo: string; quando: string }>;
-  let mio = noti[u.host];
-  if (!mio || ctx.ora().getTime() - Date.parse(mio.quando) > 86_400_000) {
-    const r = await scarica(`https://${u.host}/robots.txt`, lettoreDi(ctx));
-    if (r.stato === 403 || r.stato === 429 || r.stato >= 500) controllaBlocco(r.stato, r.intestazioni, r.testo);
-    mio = { testo: r.stato === 200 ? r.testo.slice(0, 100_000) : '', quando: ctx.ora().toISOString() };
-    await ctx.db.q(`update fonti set dati = jsonb_set(dati, '{robots}', coalesce(dati->'robots', '{}'::jsonb) || $1::jsonb) where id = 'vinted'`, [JSON.stringify({ [u.host]: mio })]);
-  }
-  if (!robotsPermette(mio.testo, AGENTE, u.pathname + u.search)) throw new ErroreFonte('blocco', 'Il file robots.txt di Vinted non permette più di leggere i risultati.');
-}
-
-/** Legge al massimo una pagina. `true` se ha fatto qualcosa. */
-export async function passo(ctx: Contesto): Promise<boolean> {
+/** Fa al massimo una richiesta. `true` se ha fatto qualcosa. */
+export async function passo(ctx: Contesto, c: Connettore = VINTED): Promise<boolean> {
   const ora = ctx.ora();
-  const fonte = await statoFonte(ctx, 'vinted');
-  if (fonte.stato !== 'attiva') {
+  const fonte = await statoFonte(ctx, c.fonte);
+  const manca = fonte.stato === 'attiva' ? await c.nonPronto(ctx) : null;
+  if (fonte.stato !== 'attiva' || manca) {
     // Chi aspetta un'anteprima lo deve sapere subito.
-    const ferme = await ctx.db.q(`update letture set stato = 'fallita', finita_il = $1, classe = 'ferma', errore = $2 where stato = 'in_coda' and fonte = 'vinted' returning id`,
-      [ora, fonte.stato === 'pausa' ? 'Vinted è in pausa per qualche minuto dopo alcuni errori di rete.' : 'La lettura di Vinted è ferma in questo momento.']);
+    const ferme = await ctx.db.q(`update letture set stato = 'fallita', finita_il = $1, classe = 'ferma', errore = $2 where stato = 'in_coda' and fonte = $3 returning id`,
+      [ora, manca ?? (fonte.stato === 'pausa' ? `${c.nome} è in pausa: ${fonte.motivo ?? 'qualche errore di rete'}.` : `La lettura di ${c.nome} è ferma in questo momento.`), c.fonte]);
     return ferme.length > 0;
   }
-  if ((await attesa(ctx)) > 0) return false;
-  if ((await pagineOggi(ctx, 'vinted')) >= ctx.cfg.vinted.pagineGiorno) {
-    await ctx.db.q(`update fonti set stato = 'pausa', motivo = 'Raggiunto il numero di pagine di oggi', fino_a = $1 where id = 'vinted'`, [domattina(ora, 0)]);
+  if ((await attesa(ctx, c)) > 0) return false;
+  const uso = await usoOggi(ctx, c.fonte);
+  if (uso.pagine >= c.pagineGiorno(ctx)) {
+    await ctx.db.q(`update fonti set stato = 'pausa', motivo = 'Raggiunto il numero di letture di oggi', fino_a = $1 where id = $2`, [domattina(ora, 0), c.fonte]);
     return false;
   }
-  const lavoro = await prendiLavoro(ctx);
+  const dettagliFermi = typeof fonte.dati.dettagli_fermi_fino === 'string' && Date.parse(fonte.dati.dettagli_fermi_fino) > ora.getTime();
+  const lavoro = await prendiLavoro(ctx, c, !dettagliFermi && c.dettagliGiorno(ctx) > uso.dettagli && (await dettagliConcessi(ctx, c)) > uso.dettagli);
   if (!lavoro) return false;
 
   const inizio = Date.now();
   try {
-    await controllaRobots(ctx, lavoro.indirizzo, fonte.dati);
-    await contaPagina(ctx, 'vinted');
-    const conCategorie = !fonte.dati.categorie_il || ora.getTime() - Date.parse(String(fonte.dati.categorie_il)) > 7 * 86_400_000;
-    const pagina = await leggiRicerca(lavoro.indirizzo, lettoreDi(ctx), conCategorie);
-    await riuscita(ctx, lavoro, pagina, Date.now() - inizio);
-    if (pagina.categorie) await salvaCategorie(ctx, pagina.categorie);
+    await contaPagina(ctx, c.fonte, lavoro.tipo === 'dettaglio');
+    if (lavoro.tipo === 'dettaglio') {
+      const d = await c.dettaglio(ctx, { id_esterno: lavoro.idEsterno, url: lavoro.indirizzo, preferito: lavoro.preferito }, fonte.dati);
+      await dettaglioLetto(ctx, c, lavoro, d, Date.now() - inizio);
+    } else {
+      const pagina = await c.cerca(ctx, lavoro.indirizzo, fonte.dati);
+      await riuscita(ctx, c, lavoro, pagina, Date.now() - inizio);
+      if (pagina.categorie) await salvaCategorie(ctx, pagina.categorie);
+    }
   } catch (e) {
     const errore = e instanceof ErroreFonte ? e : new ErroreFonte('temporaneo', 'Errore interno durante la lettura.');
-    if (!(e instanceof ErroreFonte)) await annota(ctx, 'lettore', e);
-    await fallita(ctx, lavoro, errore, Date.now() - inizio);
+    if (!(e instanceof ErroreFonte)) await annota(ctx, `lettore/${c.fonte}`, e);
+    await fallita(ctx, c, lavoro, errore, Date.now() - inizio);
   }
   return true;
 }
 
-async function riuscita(ctx: Contesto, l: Lavoro, p: PaginaVinted, durata: number): Promise<void> {
+async function riuscita(ctx: Contesto, c: Connettore, l: Exclude<Lavoro, { tipo: 'dettaglio' }>, p: PaginaLetta, durata: number): Promise<void> {
   const ora = ctx.ora();
   const salvata: PaginaSalvata = { annunci: p.annunci, totale: p.totale, filtri: p.filtri, note: p.note };
   await ctx.db.tx(async (t) => {
@@ -111,31 +141,67 @@ async function riuscita(ctx: Contesto, l: Lavoro, p: PaginaVinted, durata: numbe
         esito = await registraPagina(ctx, t, l.pianoId, salvata);
         const ids = p.annunci.filter((a) => !a.promosso).map((a) => a.id);
         // Pagina piena e nessun annuncio già visto: in mezzo può essercene stato qualcuno che non si è fatto in tempo a leggere.
-        const persi = prima.visti.length > 0 && ids.length >= 90 && !ids.some((x) => prima.visti.includes(x));
+        const piena = c.fonte === 'vinted' ? 90 : 95;
+        const persi = prima.visti.length > 0 && ids.length >= piena && !ids.some((x) => prima.visti.includes(x));
         await t.q('update piani set ultimo_il = $2, in_corso_da = null, tentativi = 0, totale = $3, visti = $4, forse_persi = $5, filtri = $6 where id = $1', [l.pianoId, ora, p.totale, ids, persi, JSON.stringify(p.filtri)]);
         await aggiornaProssimo(ctx, t, l.pianoId);
       }
     }
     await t.q(`update letture set stato = 'riuscita', finita_il = $2, durata_ms = $3, quanti = $4, totale = $5, nuovi = $6, avvisi = $7, filtri = $8, note = $9, risultati = $10 where id = $1`,
       [l.letturaId, ora, durata, p.annunci.length, p.totale, esito.nuovi, esito.avvisi, JSON.stringify(p.filtri), p.note, l.tipo === 'richiesta' ? JSON.stringify(salvata) : null]);
-    await t.q(`update fonti set ultima_lettura = $1, ultimo_successo = $1, errori_di_fila = 0 where id = 'vinted'`, [ora]);
+    await t.q(`update fonti set ultima_lettura = $1, ultimo_successo = $1, errori_di_fila = 0, dati = dati - 'autenticazione' where id = $2`, [ora, c.fonte]);
   });
-  scrivi('info', 'lettore', 'Pagina letta', { motivo: l.tipo, annunci: p.annunci.length, modo: p.modo, ms: durata });
+  scrivi('info', 'lettore', 'Pagina letta', { fonte: c.fonte, motivo: l.tipo, annunci: p.annunci.length, modo: p.modo ?? null, ms: durata });
 }
 
-async function fallita(ctx: Contesto, l: Lavoro, e: ErroreFonte, durata: number): Promise<void> {
+async function dettaglioLetto(ctx: Contesto, c: Connettore, l: Extract<Lavoro, { tipo: 'dettaglio' }>, d: Dettaglio, durata: number): Promise<void> {
+  const ora = ctx.ora();
+  await ctx.db.tx(async (t) => {
+    const esito = await registraDettaglio(ctx, t, l.annuncioId, d);
+    await t.q(`update letture set stato = 'riuscita', finita_il = $2, durata_ms = $3, quanti = 1, nuovi = $4, avvisi = $5 where id = $1`, [l.letturaId, ora, durata, esito.nuovi, esito.avvisi]);
+    await t.q(`update fonti set ultima_lettura = $1, ultimo_successo = $1, errori_di_fila = 0, dati = dati - 'dettagli_rotti' where id = $2`, [ora, c.fonte]);
+  });
+  scrivi('info', 'lettore', 'Annuncio letto', { fonte: c.fonte, disponibilita: d.disponibilita, descrizione: d.descrizione !== null, ms: durata });
+}
+
+async function fallita(ctx: Contesto, c: Connettore, l: Lavoro, e: ErroreFonte, durata: number): Promise<void> {
   const ora = ctx.ora();
   await ctx.db.q(`update letture set stato = 'fallita', finita_il = $2, durata_ms = $3, classe = $4, errore = $5 where id = $1`, [l.letturaId, ora, durata, e.classe, e.message]);
-  if (l.pianoId) await ctx.db.q('update piani set in_corso_da = null where id = $1', [l.pianoId]);
-  scrivi('avviso', 'lettore', e.message, { classe: e.classe, ...e.diagnosi });
+  if (l.tipo !== 'dettaglio' && l.pianoId) await ctx.db.q('update piani set in_corso_da = null where id = $1', [l.pianoId]);
+  scrivi('avviso', 'lettore', e.message, { fonte: c.fonte, classe: e.classe, ...e.diagnosi });
 
-  if (e.classe === 'blocco' || e.classe === 'contratto') {
-    const r = await fermaFonte(ctx, 'vinted', e.message);
-    await annota(ctx, 'vinted', `${e.message} ${JSON.stringify(e.diagnosi)}`);
-    await avvisaGestori(ctx, `Vinted è fermo. ${e.message} ${r.stato === 'manuale' ? 'È il terzo stop in sette giorni: riparte solo da Impostazioni › Marketplace.' : 'Riprovo domani mattina.'}`);
+  if (e.classe === 'autenticazione') {
+    // Le chiavi non valgono: si aspetta che il gestore le cambi. Non è un blocco del sito e non conta tra gli stop.
+    const gia = (await ctx.db.uno<{ dati: Record<string, unknown> }>('select dati from fonti where id = $1', [c.fonte]))?.dati.autenticazione;
+    await ctx.db.q(`update fonti set stato = 'manuale', motivo = $2, fino_a = null, ultima_lettura = $3, dati = dati || jsonb_build_object('autenticazione', $2::text) where id = $1`, [c.fonte, e.message, ora]);
+    await ctx.db.q(`update letture set stato = 'fallita', finita_il = $2, classe = 'ferma', errore = $3 where fonte = $1 and stato = 'in_coda'`, [c.fonte, ora, e.message]);
+    if (!gia) await avvisaGestori(ctx, `${c.nome} è fermo. ${e.message} Dopo averle cambiate in Impostazioni › Marketplace riparte da solo.`);
     return;
   }
-  await ctx.db.q(`update fonti set ultima_lettura = $1 where id = 'vinted'`, [ora]);
+  if (e.classe === 'limite') {
+    await ctx.db.q(`update fonti set stato = 'pausa', motivo = $2, fino_a = $3, ultima_lettura = $4 where id = $1`, [c.fonte, e.message, domattina(ora, 0), ora]);
+    if (l.tipo === 'dettaglio') await ctx.db.q('update attese_descrizione set tentata_il = null where annuncio_id = $1', [l.annuncioId]);
+    return;
+  }
+  if (e.classe === 'blocco' || (e.classe === 'contratto' && l.tipo !== 'dettaglio')) {
+    const r = await fermaFonte(ctx, c.fonte, e.message);
+    await annota(ctx, c.fonte, `${e.message} ${JSON.stringify(e.diagnosi)}`);
+    await avvisaGestori(ctx, `${c.nome} è fermo. ${e.message} ${r.stato === 'manuale' ? 'È il terzo stop in sette giorni: riparte solo da Impostazioni › Marketplace.' : 'Riprovo domani mattina.'}`);
+    return;
+  }
+  await ctx.db.q('update fonti set ultima_lettura = $1 where id = $2', [ora, c.fonte]);
+  if (l.tipo === 'dettaglio') {
+    // Una pagina di annuncio illeggibile non ferma le ricerche: dopo alcune di fila si smette fino a domani e lo si dice al gestore.
+    if (e.classe === 'contratto' || e.classe === 'richiesta') {
+      const f = await ctx.db.uno<{ n: number }>(`update fonti set dati = jsonb_set(dati, '{dettagli_rotti}', to_jsonb(coalesce((dati->>'dettagli_rotti')::int, 0) + 1)) where id = $1 returning (dati->>'dettagli_rotti')::int as n`, [c.fonte]);
+      if (f!.n >= DETTAGLI_ROTTI || e.classe === 'richiesta') {
+        await ctx.db.q(`update fonti set dati = (dati - 'dettagli_rotti') || jsonb_build_object('dettagli_fermi_fino', $2::text, 'dettagli_motivo', $3::text) where id = $1`, [c.fonte, domattina(ora).toISOString(), e.message]);
+        await annota(ctx, `${c.fonte}/dettagli`, `${e.message} ${JSON.stringify(e.diagnosi)}`);
+        await avvisaGestori(ctx, `${NOME_FONTE[c.fonte]}: smetto di leggere le pagine dei singoli annunci fino a domani. ${e.message} Le ricerche continuano.`);
+      }
+    }
+    return;
+  }
   if (e.classe === 'richiesta') {
     if (l.pianoId) {
       await ctx.db.q('update ricerche set problema = $2 where id in (select ricerca_id from ricerche_piani where piano_id = $1)', [l.pianoId, e.message]);
@@ -144,9 +210,9 @@ async function fallita(ctx: Contesto, l: Lavoro, e: ErroreFonte, durata: number)
     return;
   }
   // Temporaneo: si riprova dopo 1, 5 e 30 minuti, poi alla fascia successiva.
-  const f = await ctx.db.uno<{ errori_di_fila: number }>(`update fonti set errori_di_fila = errori_di_fila + 1 where id = 'vinted' returning errori_di_fila`);
+  const f = await ctx.db.uno<{ errori_di_fila: number }>('update fonti set errori_di_fila = errori_di_fila + 1 where id = $1 returning errori_di_fila', [c.fonte]);
   if (f!.errori_di_fila >= ERRORI_PRIMA_DELLA_PAUSA) {
-    await ctx.db.q(`update fonti set stato = 'pausa', motivo = $1, fino_a = $2, errori_di_fila = 0 where id = 'vinted'`, [e.message, new Date(ora.getTime() + 30 * 60_000)]);
+    await ctx.db.q(`update fonti set stato = 'pausa', motivo = $1, fino_a = $2, errori_di_fila = 0 where id = $3`, [e.message, new Date(ora.getTime() + 30 * 60_000), c.fonte]);
   }
   if (l.tipo === 'giro') {
     const p = await ctx.db.uno<{ tentativi: number }>('update piani set tentativi = tentativi + 1 where id = $1 returning tentativi', [l.pianoId]);

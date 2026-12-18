@@ -54,11 +54,15 @@ export async function riprendiFonte(ctx: Contesto, fonte: Fonte): Promise<void> 
   });
 }
 
-export async function pagineOggi(ctx: Contesto, fonte: Fonte): Promise<number> {
-  const r = await ctx.db.uno<{ pagine: number }>('select pagine from uso_fonti where fonte = $1 and giorno = $2', [fonte, giornoLocale(ctx.ora(), FUSO_SERVER)]);
-  return r?.pagine ?? 0;
+/** Richieste fatte oggi: tutte, e quante di queste erano pagine di singoli annunci. */
+export async function usoOggi(ctx: Contesto, fonte: Fonte): Promise<{ pagine: number; dettagli: number }> {
+  const r = await ctx.db.uno<{ pagine: number; dettagli: number }>('select pagine, dettagli from uso_fonti where fonte = $1 and giorno = $2', [fonte, giornoLocale(ctx.ora(), FUSO_SERVER)]);
+  return { pagine: r?.pagine ?? 0, dettagli: r?.dettagli ?? 0 };
 }
 
-export async function contaPagina(ctx: Contesto, fonte: Fonte): Promise<void> {
-  await ctx.db.q(`insert into uso_fonti (fonte, giorno, pagine) values ($1, $2, 1) on conflict (fonte, giorno) do update set pagine = uso_fonti.pagine + 1`, [fonte, giornoLocale(ctx.ora(), FUSO_SERVER)]);
+export const pagineOggi = async (ctx: Contesto, fonte: Fonte): Promise<number> => (await usoOggi(ctx, fonte)).pagine;
+
+export async function contaPagina(ctx: Contesto, fonte: Fonte, dettaglio = false): Promise<void> {
+  const d = dettaglio ? 1 : 0;
+  await ctx.db.q(`insert into uso_fonti (fonte, giorno, pagine, dettagli) values ($1, $2, 1, $3) on conflict (fonte, giorno) do update set pagine = uso_fonti.pagine + 1, dettagli = uso_fonti.dettagli + $3`, [fonte, giornoLocale(ctx.ora(), FUSO_SERVER), d]);
 }

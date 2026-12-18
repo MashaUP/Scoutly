@@ -5,9 +5,11 @@ import { annota, scriviImpostazione, type Contesto } from './contesto.ts';
 import { ascolta, avanzaBozze } from './avvisi/bot.ts';
 import { consegna } from './avvisi/coda.ts';
 import { ErroreTelegram, telegram } from './avvisi/telegram.ts';
+import { mandaRiepiloghi } from './avvisi/riepilogo.ts';
+import { EBAY, VINTED } from './fonti/connettori.ts';
 import { passo, recuperaInterrotte } from './motore/lettore.ts';
-import { controllaPosta } from './motore/posta.ts';
-import { pulisci } from './motore/pulizia.ts';
+import { controllaPostaConStato } from './motore/posta.ts';
+import { pulisci, pulisciEbay } from './motore/pulizia.ts';
 import { scrivi } from './registro.ts';
 
 type Compito = { nome: string; ogniMs: number; fai: (segnale: AbortSignal) => Promise<unknown> };
@@ -17,7 +19,9 @@ export function avviaLavoro(ctx: Contesto): { ferma: () => Promise<void> } {
   let tokenPronto: string | null = null;
 
   const compiti: Compito[] = [
-    { nome: 'lettore', ogniMs: 1000, fai: () => passo(ctx) },
+    // Un lettore per marketplace: se eBay si ferma, Vinted continua.
+    { nome: 'lettore', ogniMs: 1000, fai: () => passo(ctx, VINTED) },
+    { nome: 'lettore-ebay', ogniMs: 1000, fai: () => passo(ctx, EBAY) },
     { nome: 'bozze', ogniMs: 2000, fai: () => avanzaBozze(ctx) },
     { nome: 'consegna', ogniMs: 2000, fai: (segnale) => consegna(ctx, segnale) },
     { nome: 'telegram', ogniMs: 500, fai: async (segnale) => {
@@ -31,7 +35,9 @@ export function avviaLavoro(ctx: Contesto): { ferma: () => Promise<void> } {
       }
       await ascolta(ctx, { segnale });
     } },
-    { nome: 'posta', ogniMs: 120_000, fai: () => controllaPosta(ctx) },
+    { nome: 'posta', ogniMs: 120_000, fai: () => controllaPostaConStato(ctx) },
+    { nome: 'riepilogo', ogniMs: 300_000, fai: () => mandaRiepiloghi(ctx) },
+    { nome: 'ebay-6-ore', ogniMs: 600_000, fai: () => pulisciEbay(ctx) },
     { nome: 'interrotte', ogniMs: 60_000, fai: () => recuperaInterrotte(ctx) },
     { nome: 'pulizia', ogniMs: 3600_000, fai: () => pulisci(ctx) },
     { nome: 'battito', ogniMs: 20_000, fai: () => scriviImpostazione(ctx, 'battito', ctx.ora().toISOString()) },

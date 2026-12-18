@@ -1,5 +1,61 @@
 # Novità
 
+## 0.4.0 (18 dicembre 2026)
+
+Funzione nuova, compatibile (MINOR). La 0.3.0 non è stata pubblicata: chi aggiorna dalla 0.2.0 trova le sue novità nella sezione sotto. Nessuna migrazione nuova.
+
+- **eBay senza collegare niente.** Scoutly legge la pagina pubblica dei risultati di eBay.it come fa con Vinted: si presenta con il suo nome, senza cookie, almeno 20 secondi tra una pagina e l'altra (di serie 30), al massimo 1.000 al giorno. Per la descrizione e per ricontrollare i preferiti apre la pagina dell'annuncio, al massimo 150 al giorno. Su 403, 429 o una verifica si ferma fino al giorno dopo, e Vinted va avanti.
+- **robots.txt:** quello di eBay chiude ai programmi la pagina dei risultati, e le condizioni di eBay vietano l'accesso automatico. Per eBay Scoutly non lo legge (scelta di Andrea, 18/12). Per Vinted continua a rispettarlo.
+- **Chiavi ufficiali facoltative.** Se ci sono, Scoutly usa l'interfaccia ufficiale con le regole della sua licenza (dati per 6 ore). Senza chiavi legge le pagine, e la pulizia dopo 6 ore non serve. Gli annunci di eBay restano comunque fuori da statistiche ed esportazioni.
+- **Valori di serie di eBay:** 30 secondi tra due letture, 1.000 letture al giorno, 150 pagine di annunci al giorno e 4 per giro (`EBAY_*` in `.env.esempio`).
+- `npm run prova:ebay -- terrorscape max 60` (e `deploy/prova-ebay.sh`): una lettura sola, per sapere se da un server eBay si legge.
+- **Corretto:** senza chiavi, il messaggio diceva di metterle in «Impostazioni › Marketplace», ma stanno in «Gestione». Ora senza chiavi non manca niente.
+
+**Non provato sul vero:** letture dal server di Railway (decide eBay); la pagina di verifica e le inserzioni finite (forme dedotte); il parametro della spedizione gratuita (`LH_FS`, dedotto: Scoutly controlla anche la spedizione scritta sulla carta).
+
+## 0.3.0 (18 dicembre 2026, non pubblicata)
+
+Funzioni nuove, compatibili con i dati di prima (MINOR). Ricerche, annunci e storico restano: la migrazione 003 aggiunge solo tabelle e colonne, e le ricerche della 0.2.0 passano allo schema 2 con i valori di serie (stesso comportamento di prima).
+
+**Marketplace**
+- **eBay** con l'interfaccia ufficiale (Browse API), con le chiavi gratuite di produzione: in *Impostazioni > Gestione* oppure con le variabili `EBAY_*`. Filtri: prezzo, asta o «Compralo subito», nuovo o usato, oggetti in Italia, spedizione gratuita, parole anche nella descrizione. Non ancora provato con chiavi vere.
+- **Wallapop** come link pronto: Scoutly non lo legge (nessuna interfaccia pubblica), prepara la ricerca con nome e prezzo. Il link è nella ricerca e nel riepilogo del giorno.
+- **Subito** resta con gli avvisi email inoltrati. Se il server non può spedire email (su Railway i piani Free, Trial e Hobby bloccano SMTP), Gmail si collega in sola lettura.
+- Ogni marketplace ha uno stato (attivo, in pausa, sta controllando, temporaneamente non disponibile, errore di connessione, accesso da rifare, non configurato, solo link) e l'ultimo controllo. Se uno si ferma, gli altri vanno avanti.
+
+**Ricerche**
+- Regole per marketplace sopra quelle comuni: prezzo minimo e massimo, dove cercare le parole, ogni quanto guardare, avvisi accesi o spenti; per eBay anche tipo di vendita, condizione, paese e spedizione gratuita.
+- Dove cercare: solo nel titolo (come prima), nel titolo e nella descrizione, solo nella descrizione. Su Vinted la descrizione si legge aprendo l'annuncio, con un tetto suo (150 al giorno, 4 per giro) e solo con le letture avanzate.
+- Parole alternative (basta una), frase esatta, interruttori per errori di battitura e per plurali e traduzioni. Le escluse valgono anche nella descrizione, ma «senza espansioni» non esclude.
+- Si può partire dal link di un annuncio di Vinted, Subito, Wallapop o eBay: il nome si prende dall'indirizzo.
+- Modulo a sezioni con il riepilogo delle regole; l'anteprima conta per marketplace.
+- Modifica, duplica (la copia nasce in pausa), gruppi, azioni su più ricerche insieme (pausa, ripresa, gruppo, avvisi, eliminazione) e storico delle modifiche.
+
+**Annunci**
+- Priorità alta, media o bassa, con il motivo, nelle schede e negli avvisi.
+- Ignora, «Segna come acquistato» ed etichette (Interessante, Da valutare, Da acquistare, Da confrontare o tue), con le viste Ignorati e Acquistati.
+- «Venduto o chiuso», «Rimosso» o «Riservato» solo quando il marketplace lo dice: si controlla sui preferiti e sugli annunci aperti per la descrizione.
+- Storico dei prezzi, confronto tra marketplace, «forse ripubblicato» e «prezzo basso» (al massimo il 75% della mediana di almeno 8 annunci della stessa ricerca, negli ultimi 60 giorni).
+- In *Alert* si cerca in tutti gli annunci: testo, ricerca, marketplace, gruppo, priorità, stato, etichetta, prezzo, ordine. I filtri restano nell'indirizzo.
+- Esportazione in CSV o Excel (.xlsx), senza gli annunci di eBay.
+
+**Avvisi**
+- Spenti per una ricerca o per un marketplace: gli annunci si salvano lo stesso.
+- Pausa per un'ora, fino a domattina, per tre giorni o fino a una data (al massimo 30 giorni).
+- Riepilogo del giorno all'ora scelta. I ribassi dei preferiti avvisano ogni volta che il prezzo scende.
+
+**Dashboard e statistiche:** stato del sistema e dei marketplace, prezzi e gruppi. eBay resta fuori da statistiche, confronti, «prezzo basso» ed esportazioni, come chiede la sua licenza.
+
+**Comportamenti che cambiano**
+- Una ricerca con eBay ora è accettata (prima era rifiutata).
+- L'esportazione dei dati personali in JSON passa allo schema 2.
+- Su Vinted le pagine degli annunci aperte per la descrizione contano nelle letture del giorno, con un tetto loro.
+- Le foto di eBay arrivano solo da `*.ebayimg.com`, l'unico indirizzo aggiunto alla CSP.
+
+**Licenza di eBay:** dati di eBay cancellati dopo 6 ore (resta il link), nessun dato dei venditori, indirizzo per le notifiche di cancellazione degli account (`/api/ebay/notifiche`) con il codice di verifica.
+
+**Non provato sul vero:** eBay con chiavi vere; descrizioni e «venduto» di Vinted dal server (pagina misurata il 18/12, il venduto è dedotto); Gmail in sola lettura su Railway; riepilogo e pausa su canali veri.
+
 ## 0.2.0 (16 dicembre 2026)
 
 Funzione nuova, compatibile con i dati di prima (MINOR).

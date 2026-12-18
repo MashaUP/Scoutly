@@ -1,0 +1,104 @@
+// Lo schema di una ricerca: dalla forma salvata (anche quella vecchia) alle regole che valgono per ogni marketplace.
+// Funzioni pure: le usano il server, il bot e l'interfaccia.
+
+import { intervalloValido } from './orari.ts';
+import { elenco } from './testo.ts';
+import { CON_DESCRIZIONE, CONDIZIONI, FONTI, type Ambito, type Fonte, type Mercato, type Modo, type Spec } from './tipi.ts';
+
+const AMBITI: readonly Ambito[] = ['titolo', 'descrizione', 'entrambi'];
+export const eAmbito = (v: unknown): v is Ambito => AMBITI.includes(v as Ambito);
+
+const intero = (v: unknown, massimo: number): number | null => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= massimo ? (v as number) : null);
+/** Centesimi, fino a quasi un milione di euro. */
+export const prezzoValido = (v: unknown): number | null => intero(v, 99_999_900);
+const testo = (v: unknown, massimo: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, massimo) : '');
+const voci = (v: unknown, n: number): string[] => elenco(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 80)) : [], n);
+
+/** Le regole di un marketplace: solo i campi noti, con valori sensati. Un campo che manca resta «come la ricerca». */
+export function pulisciMercato(grezzo: unknown, fonte: Fonte): Mercato {
+  const m = (grezzo && typeof grezzo === 'object' ? grezzo : {}) as Record<string, unknown>;
+  const fuori: Mercato = {};
+  for (const k of ['prezzoDa', 'prezzoA'] as const) {
+    if (!(k in m) || m[k] === undefined) continue;
+    if (m[k] === null) fuori[k] = null;
+    else {
+      const n = prezzoValido(m[k]);
+      if (n !== null) fuori[k] = n;
+    }
+  }
+  if (eAmbito(m.ambito) && CON_DESCRIZIONE.includes(fonte)) fuori.ambito = m.ambito;
+  if (intervalloValido(m.intervallo)) fuori.intervallo = m.intervallo;
+  if (m.notifiche === false) fuori.notifiche = false;
+  if (fonte === 'ebay') {
+    if (m.vendita === 'asta' || m.vendita === 'subito') fuori.vendita = m.vendita;
+    if (typeof m.paese === 'string' && /^[A-Z]{2}$/.test(m.paese)) fuori.paese = m.paese;
+    if (m.spedizioneGratis === true) fuori.spedizioneGratis = true;
+  }
+  if ((fonte === 'ebay' || fonte === 'wallapop') && (m.stato === 'nuovo' || m.stato === 'usato')) fuori.stato = m.stato;
+  return fuori;
+}
+
+/**
+ * Legge una ricerca salvata, anche dello schema 1, senza fermarsi mai: un campo strano torna al valore di serie.
+ * Per quello che arriva dalle persone c'è `controllaSpec` sul server, che invece dice cosa non va.
+ */
+export function aggiornaSpec(grezza: unknown): Spec {
+  const g = (grezza && typeof grezza === 'object' ? grezza : {}) as Record<string, unknown>;
+  const cat = g.categoria as { id?: unknown; titolo?: unknown } | null | undefined;
+  const idCat = intero(cat?.id, 999_999);
+  const mercati: Partial<Record<Fonte, Mercato>> = {};
+  const m = g.mercati && typeof g.mercati === 'object' ? (g.mercati as Record<string, unknown>) : {};
+  for (const f of FONTI) {
+    if (!m[f]) continue;
+    const pulito = pulisciMercato(m[f], f);
+    if (Object.keys(pulito).length) mercati[f] = pulito;
+  }
+  return {
+    schema: 2,
+    nome: testo(g.nome, 120),
+    altriNomi: voci(g.altriNomi, 8),
+    variante: testo(g.variante, 60),
+    obbligatorie: voci(g.obbligatorie, 10),
+    alternative: voci(g.alternative, 10),
+    escluse: voci(g.escluse, 40),
+    esatta: g.esatta === true,
+    tolleranza: g.tolleranza !== false,
+    varianti: g.varianti !== false,
+    ambito: eAmbito(g.ambito) ? g.ambito : 'titolo',
+    prezzoDa: prezzoValido(g.prezzoDa),
+    prezzoA: prezzoValido(g.prezzoA),
+    condizioni: Array.isArray(g.condizioni) ? CONDIZIONI.map((c) => c.id).filter((id) => (g.condizioni as unknown[]).includes(id)) : [],
+    categoria: idCat ? { id: idCat, titolo: testo(cat?.titolo, 120) || 'Categoria' } : null,
+    senzaAccessori: g.senzaAccessori !== false,
+    senzaEspansioni: g.senzaEspansioni === true,
+    modo: (['stretto', 'equilibrato', 'ampio'] as Modo[]).find((x) => x === g.modo) ?? 'equilibrato',
+    fonti: FONTI.filter((f) => (Array.isArray(g.fonti) ? (g.fonti as unknown[]).includes(f) : f === 'vinted')),
+    link: typeof g.link === 'string' && g.link.startsWith('https://') ? g.link : null,
+    mercati,
+  };
+}
+
+export const mercatoDi = (spec: Spec, fonte: Fonte): Mercato => spec.mercati?.[fonte] ?? {};
+
+/** Dove si cercano le parole su questo marketplace. Dove la descrizione non arriva, solo nel titolo. */
+export const ambitoPer = (spec: Spec, fonte: Fonte): Ambito => (CON_DESCRIZIONE.includes(fonte) ? (mercatoDi(spec, fonte).ambito ?? spec.ambito ?? 'titolo') : 'titolo');
+
+/**
+ * Le regole che valgono davvero per gli annunci di un marketplace: quelle della ricerca, con sopra quelle del marketplace.
+ * Le condizioni e la categoria sono quelle di Vinted: altrove il filtro lo fa il marketplace stesso, quando può.
+ */
+export function specPer(spec: Spec, fonte: Fonte): Spec {
+  const m = mercatoDi(spec, fonte);
+  return {
+    ...spec,
+    prezzoDa: m.prezzoDa === undefined ? spec.prezzoDa : m.prezzoDa,
+    prezzoA: m.prezzoA === undefined ? spec.prezzoA : m.prezzoA,
+    ambito: ambitoPer(spec, fonte),
+    condizioni: fonte === 'vinted' ? spec.condizioni : [],
+    categoria: fonte === 'vinted' ? spec.categoria : null,
+    link: fonte === 'vinted' ? spec.link : null,
+  };
+}
+
+/** Se per questo marketplace partono gli avvisi. */
+export const notificaPer = (spec: Spec, fonte: Fonte): boolean => mercatoDi(spec, fonte).notifiche !== false;

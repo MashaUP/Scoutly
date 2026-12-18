@@ -393,7 +393,8 @@ select { width: auto; max-width: 100%; padding-right: 2.25rem; cursor: pointer; 
 .motivo-ok { color: var(--verde); }
 .motivo-dubbio { color: var(--ambra); }
 .motivo-no { color: var(--rosso); }
-.scheda-azioni { display: flex; flex-wrap: wrap; gap: 0.25rem 0.375rem; padding-top: 0.5rem; }
+.scheda-azioni { display: flex; align-items: flex-start; gap: 0.375rem; padding-top: 0.5rem; }
+.scheda-azioni-principali { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 0.375rem; }
 .scheda-azioni .bottone-piccolo { padding: 0.25rem 0.75rem; }
 .scheda-azioni .bottone-piccolo.bottone-lieve { padding-inline: 0.5rem; }
 .altri { display: grid; justify-items: center; padding: 0.5rem; }
@@ -557,6 +558,126 @@ select { width: auto; max-width: 100%; padding-right: 2.25rem; cursor: pointer; 
 .testo-lungo h1 { margin-bottom: 1rem; }
 .testo-lungo ul { display: grid; gap: 0.5rem; padding-left: 1.25rem; list-style: disc; }
 
+/* ── Marketplace, stati e priorità (0.3.0) ──────────────────────────────────────────────────────────────── */
+
+/* Etichette col nome al posto dei loghi: un colore proprio per ognuno, nessun marchio. */
+.mercato { display: inline-flex; align-items: center; min-height: 1.75rem; padding: 0.125rem 0.625rem; border-radius: 0.5rem; font-size: 0.875rem; font-weight: 680; letter-spacing: 0.01em; white-space: nowrap; color: var(--tinta-mercato); background: var(--fondo-mercato); }
+.mercato-piccolo { min-height: 1.375rem; padding: 0 0.4375rem; font-size: 0.75rem; border-radius: 0.375rem; vertical-align: 0.0625rem; }
+.mercato-vinted { --tinta-mercato: #0b6b66; --fondo-mercato: #d9f1ee; }
+.mercato-ebay { --tinta-mercato: #1f4fae; --fondo-mercato: #dfe8fb; }
+.mercato-subito { --tinta-mercato: #a3262f; --fondo-mercato: #fbe3e5; }
+.mercato-wallapop { --tinta-mercato: #276b3f; --fondo-mercato: #ddf2e3; }
+.stato-mercato { display: inline-flex; align-items: center; gap: 0.3125rem; font-size: 0.875rem; font-weight: 560; white-space: nowrap; }
+.stato-mercato-bene { color: var(--verde); }
+.stato-mercato-attesa { color: var(--ambra); }
+.stato-mercato-male { color: var(--rosso); }
+.stato-mercato-neutro { color: var(--tenue); }
+.gira { animation: gira 1.2s linear infinite; }
+@keyframes gira { to { rotate: 360deg; } }
+
+.stati { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3125rem; }
+.chip { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 1.375rem; padding: 0 0.5rem; border-radius: 0.6875rem; background: var(--velo); color: var(--inchiostro); font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
+.chip-priorita-alta { background: var(--verde-chiaro); color: var(--verde); }
+.chip-priorita-media { background: var(--ambra-chiaro); color: var(--ambra); }
+.chip-priorita-bassa { background: var(--velo); color: var(--tenue); }
+.chip-bene { background: var(--verde-chiaro); color: var(--verde); }
+.chip-male { background: var(--rosso-chiaro); color: var(--rosso); }
+.chip-attesa { background: var(--ambra-chiaro); color: var(--ambra); }
+.chip-occasione { background: var(--azzurro-chiaro); color: var(--azzurro); }
+.chip-tag { background: var(--viola-chiaro); color: var(--viola-scuro); }
+
+/* Il modulo a sezioni */
+.sezione-modulo { display: grid; gap: 1rem; padding-bottom: 1.375rem; border-bottom: 1px solid var(--linea); }
+.sezione-modulo:last-of-type { border-bottom: 0; }
+.sezione-titolo { display: flex; align-items: start; gap: 0.75rem; }
+.sezione-titolo > span { flex: none; width: 1.75rem; height: 1.75rem; display: grid; place-items: center; border-radius: 50%; background: var(--viola-chiaro); color: var(--viola-scuro); font-size: 0.875rem; font-weight: 720; }
+.sezione-titolo h3 { font-size: 1.0625rem; font-weight: 700; line-height: 1.75rem; }
+.sezione-titolo p { font-size: 0.875rem; }
+.due-colonne { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.875rem; }
+.con-azione { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.con-azione > .testo, .con-azione > select { flex: 1 1 auto; min-width: 0; }
+.riga-interruttore > span:first-child { display: grid; }
+.riga-interruttore small { color: var(--tenue); font-size: 0.8125rem; }
+.collegamento.piccolo { justify-self: start; font-size: 0.9375rem; min-height: 2rem; }
+.spunta-piccola { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.9375rem; cursor: pointer; white-space: nowrap; }
+.spunta-piccola input { width: 1.125rem; height: 1.125rem; accent-color: var(--viola); }
+.scelte-mercato { display: grid; gap: 0.625rem; }
+.scelta-mercato { display: grid; gap: 0.5rem; padding: 0.75rem 0.875rem; border-radius: 1rem; box-shadow: inset 0 0 0 1px var(--linea); }
+.scelta-mercato-si { box-shadow: inset 0 0 0 2px var(--viola); background: var(--carta); }
+.scelta-mercato-testa { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; cursor: pointer; }
+.scelta-mercato-testa input { width: 1.25rem; height: 1.25rem; accent-color: var(--viola); }
+.scelta-mercato-nome { display: grid; justify-items: start; gap: 0.25rem; min-width: 0; }
+.scelta-mercato-nome small { color: var(--tenue); font-size: 0.875rem; line-height: 1.3; }
+.regole-mercato { display: grid; gap: 0.5rem; padding-left: 2rem; }
+.regole-mercato > .apri-chiudi { min-height: 2.25rem; font-size: 0.9375rem; text-align: left; align-items: start; }
+.regole-mercato > .apri-chiudi svg { margin-top: 0.1875rem; flex: none; }
+.regole-mercato > .apri-chiudi .tenue { font-weight: 450; }
+.regole-mercato-campi { display: grid; gap: 0.875rem; padding: 0.875rem; border-radius: 0.875rem; background: var(--pannello); }
+.prezzo-mercato { display: grid; gap: 0.375rem; }
+.link-mercato { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.9375rem; font-weight: 560; justify-self: start; }
+.riepilogo-ricerca { display: grid; gap: 0.5rem; margin-bottom: 1rem; padding: 0.875rem 1rem; border-radius: 1rem; background: var(--pannello); }
+.riepilogo-ricerca h3 { font-size: 0.9375rem; font-weight: 700; }
+.riepilogo-ricerca ul { display: grid; gap: 0.375rem; }
+.riepilogo-ricerca li { display: flex; align-items: baseline; gap: 0.5rem; font-size: 0.9375rem; line-height: 1.4; }
+.riepilogo-ricerca li > span:last-child { overflow-wrap: anywhere; }
+.per-mercato { font-size: 0.875rem; }
+
+/* Ricerche: gruppi, scelta multipla, storico */
+.blocco-gruppo { display: grid; gap: 0.75rem; }
+.blocco-gruppo + .blocco-gruppo { margin-top: 0.5rem; }
+.gruppo-titolo { display: flex; align-items: baseline; gap: 0.5rem; font-size: 1rem; font-weight: 700; color: var(--tenue); }
+.gruppo-titolo small { font-weight: 600; font-size: 0.875rem; }
+.ricerca-spunta { flex: none; width: 1.25rem; height: 1.25rem; margin-left: 1rem; accent-color: var(--viola); }
+.ricerca-scelta { box-shadow: inset 0 0 0 2px var(--viola), var(--ombra); }
+.ricerca-mercati { display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; }
+.ricerca-regole { font-size: 0.875rem !important; }
+.scegli-tutte { justify-self: start; }
+.barra-azioni { position: sticky; top: 0.5rem; z-index: 15; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.625rem 0.875rem; border-radius: 1rem; background: var(--carta); box-shadow: var(--ombra-alta); }
+.barra-azioni > strong { margin-right: 0.25rem; }
+.barra-azioni .sposta select { min-height: 2.375rem; font-size: 0.9375rem; }
+.gruppi-gestione { display: grid; gap: 0.75rem; padding: 1rem; border-radius: var(--raggio); background: var(--carta); box-shadow: var(--ombra); }
+.gruppi-gestione ul { display: grid; gap: 0.375rem; }
+.gruppi-gestione li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-height: 2.5rem; }
+.gruppi-gestione li > span { flex: 1 1 10rem; font-weight: 560; }
+.mercati-ricerca { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.625rem; }
+.mercato-ricerca { display: grid; justify-items: start; gap: 0.25rem; padding: 0.75rem 0.875rem; border-radius: 1rem; background: var(--carta); box-shadow: var(--ombra); font-size: 0.9375rem; }
+.mercato-ricerca a { display: inline-flex; align-items: center; gap: 0.375rem; font-weight: 560; }
+.storico { display: grid; gap: 0.5rem; padding: 0.875rem 1rem; border-radius: 1rem; background: var(--carta); box-shadow: var(--ombra); }
+.storico li { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0.75rem; font-size: 0.9375rem; }
+.storico time { color: var(--tenue); }
+.storico span { overflow-wrap: anywhere; }
+
+/* Annunci: azioni in più, etichette, filtri, esportazione */
+.altre-azioni { position: relative; flex: none; }
+.altre-azioni > .icona-sola { width: 2.25rem; height: 2.25rem; }
+.altre-azioni .menu { left: auto; right: 0; }
+.etichette-modifica { display: grid; gap: 0.5rem; margin-top: 0.5rem; padding: 0.625rem; border-radius: 0.875rem; background: var(--pannello); }
+.etichette-modifica .bottone { justify-self: start; }
+.pillole-piccole button { min-height: 2rem; padding: 0 0.625rem; font-size: 0.8125rem; }
+.filtri-cerca .cerca-piccolo { flex: 1 1 14rem; position: relative; }
+.filtri-cerca .cerca-piccolo > svg { position: absolute; left: 0.875rem; top: 50%; transform: translateY(-50%); color: var(--tenue); pointer-events: none; }
+.filtri-cerca .cerca-piccolo .testo { min-height: 2.875rem; padding-left: 2.5rem; }
+.filtri-altri { padding: 0.75rem; border-radius: 1rem; background: var(--carta); box-shadow: var(--ombra); }
+.prezzi-filtro { display: inline-flex; gap: 0.5rem; }
+.prezzi-filtro .euro { width: 7.5rem; }
+.prezzi-filtro .testo { min-height: 2.625rem; }
+.esporta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; font-size: 0.9375rem; }
+.esporta > span { flex: 1 0 100%; font-size: 0.8125rem; }
+.stato-sistema { display: flex; flex-wrap: wrap; gap: 0.375rem 1.25rem; font-size: 0.9375rem; }
+.come-funziona { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.5rem 1rem; }
+.come-funziona dt { font-weight: 650; }
+.storico-prezzi, .confronto-prezzi { display: grid; gap: 0.5rem; padding: 0.875rem 1rem; border-radius: 1rem; background: var(--pannello); font-size: 0.9375rem; }
+.storico-prezzi h4, .confronto-prezzi h4 { font-size: 0.9375rem; font-weight: 650; }
+.storico-prezzi ol { display: flex; flex-wrap: wrap; gap: 0.375rem 1rem; }
+.storico-prezzi li { display: inline-flex; align-items: center; gap: 0.375rem; }
+.storico-prezzi li span { color: var(--tenue); }
+.storico-prezzi li svg { color: var(--verde); }
+.confronto-prezzi ul { display: grid; gap: 0.375rem; }
+.confronto-prezzi li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.625rem; }
+.nota-bene { background: var(--verde-chiaro); }
+.market > .mercato { grid-area: tessera; justify-self: start; }
+.market > .stato-mercato { grid-area: bollo; }
+
 /* ── Schermi ─────────────────────────────────────────────────────────────────────────────────────────────── */
 
 @media (max-width: 78rem) {
@@ -624,6 +745,18 @@ select { width: auto; max-width: 100%; padding-right: 2.25rem; cursor: pointer; 
   .canale { grid-template-columns: auto minmax(0, 1fr); }
   .canale-azioni { grid-column: 2; margin-left: -0.75rem; }
   .canale-sotto { grid-column: 1 / -1; }
+  .due-colonne { grid-template-columns: minmax(0, 1fr); }
+  .scelta-mercato-testa { grid-template-columns: auto minmax(0, 1fr); }
+  .scelta-mercato-testa > .stato-mercato { grid-column: 2; }
+  .regole-mercato { padding-left: 0; }
+  .ricerca-spunta { margin-left: 0.75rem; }
+  .storico li { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .market > .stato-mercato { font-size: 0.8125rem; }
+  .barra-azioni { top: 0; }
+  .prezzi-filtro { flex: 1 1 100%; }
+  .prezzi-filtro .euro { flex: 1; width: auto; }
+  .come-funziona { grid-template-columns: minmax(0, 1fr); gap: 0.125rem; }
+  .come-funziona dd { margin-bottom: 0.5rem; }
 }
 /* Televisori e schermi molto larghi: tutto cresce insieme. */
 @media (min-width: 137.5rem) { :root { font-size: 125%; } .lucide { scale: 1.2; } }

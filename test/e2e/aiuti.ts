@@ -49,7 +49,7 @@ export async function palco(o: { modo?: 'casa' | 'server'; quando?: string; env?
   const google = await new GoogleFinto().apri();
   const url = `http://localhost:${porta}`;
   const quando = o.quando ?? new Date().toISOString();
-  const m = await mondo({ modo: o.modo ?? 'server', quando, orologio: new OrologioVivo(quando), env: { PORTA: String(porta), SCOUTLY_URL: url, GOOGLE_EMITTENTE: google.base, VINTED_INTERVALLO_SEC: '0', ...o.env } });
+  const m = await mondo({ modo: o.modo ?? 'server', quando, orologio: new OrologioVivo(quando), env: { PORTA: String(porta), SCOUTLY_URL: url, GOOGLE_EMITTENTE: google.base, VINTED_INTERVALLO_SEC: '0', EBAY_INTERVALLO_SEC: '0', ...o.env } });
   const server = await new Promise<ServerType>((r) => { const s = serve({ fetch: creaApp(m.ctx).fetch, port: porta, hostname: '127.0.0.1' }, () => r(s)); });
   const lavoro = o.lavoro === false ? null : avviaLavoro(m.ctx);
   const browser = await chromium.launch({ executablePath: trovaChromium() });

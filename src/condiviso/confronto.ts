@@ -3,22 +3,25 @@
 
 import { ACCESSORI, CONTENITORI, ESPANSIONI, LOTTI, MODELLI, RICAMBI, RICHIESTE, RIPRODUZIONI, ROTTI, SCATOLE_VUOTE, VUOTI, eAggiunta, eDestinazione, ePreposizione, famiglia } from './lessico.ts';
 import { euro } from './prezzi.ts';
-import { confrontaParola, contieneEspressione, parolaPrima, parole, radice, senzaArticolo, significative, trovaFrase } from './testo.ts';
-import { CONDIZIONI, SOGLIA, type AnnuncioLetto, type Corrispondenza, type Esito, type Giudizio, type Motivo, type Spec } from './tipi.ts';
+import { confrontaParola, contieneEspressione, negata, parolaPrima, parole, radice, senzaArticolo, significative, trovaFrase, tutteLeVolte, type Larghezza } from './testo.ts';
+import { mercatoDi, specPer } from './spec.ts';
+import { CONDIZIONI, SOGLIA, type AnnuncioLetto, type Corrispondenza, type Esito, type Fonte, type Giudizio, type Motivo, type Spec } from './tipi.ts';
 
-export const PUNTI = { frase: 60, sparse: 40, inParte: 15, variante: 15, categoria: 15, condizione: 10, varianteDiversa: -30, dubbio: -40 } as const;
+export const PUNTI = { frase: 60, sparse: 40, descrizione: 40, inParte: 15, variante: 15, categoria: 15, condizione: 10, varianteDiversa: -30, dubbio: -40 } as const;
 
 type Posizione = { da: number; a: number };
-type Livello = 'frase' | 'sparse' | 'simile' | 'parte' | 'filtri' | 'nessuno';
+/** «descrizione»: il nome è solo nella descrizione. «attesa»: potrebbe esserci, ma la descrizione non è ancora letta. */
+type Livello = 'frase' | 'sparse' | 'simile' | 'parte' | 'descrizione' | 'filtri' | 'attesa' | 'nessuno';
+type Trovato = { livello: Livello; nome: string; dove: Posizione | null };
 
 /** Il punto migliore in cui il titolo nomina l'oggetto, tra nome e altri nomi. */
-function trovaNome(titolo: string[], nomi: string[]): { livello: Livello; nome: string; dove: Posizione | null } {
-  let migliore: { livello: Livello; nome: string; dove: Posizione | null } = { livello: 'nessuno', nome: '', dove: null };
-  const valore: Record<Livello, number> = { filtri: 5, frase: 4, sparse: 3, simile: 2, parte: 1, nessuno: 0 };
+function trovaNome(titolo: string[], nomi: string[], esatta: boolean, l: Larghezza): Trovato {
+  let migliore: Trovato = { livello: 'nessuno', nome: '', dove: null };
+  const valore: Record<Livello, number> = { filtri: 5, frase: 4, sparse: 3, descrizione: 3, simile: 2, parte: 1, attesa: 0, nessuno: 0 };
   for (const nome of nomi) {
     const p = parole(nome);
     if (!p.length) continue;
-    const dove = trovaFrase(titolo, p) ?? trovaFrase(titolo, senzaArticolo(p));
+    const dove = trovaFrase(titolo, p) ?? (esatta ? null : trovaFrase(titolo, senzaArticolo(p)));
     let livello: Livello;
     if (dove) livello = 'frase';
     else {
@@ -26,7 +29,7 @@ function trovaNome(titolo: string[], nomi: string[]): { livello: Livello; nome: 
       let trovate = 0;
       let somiglianze = 0;
       for (const c of cercate) {
-        const esiti = titolo.map((t) => confrontaParola(c, t));
+        const esiti = titolo.map((t) => confrontaParola(c, t, l));
         if (esiti.includes('uguale')) trovate++;
         else if (esiti.includes('simile')) { trovate++; somiglianze++; }
       }
@@ -87,7 +90,15 @@ export function nomiDi(spec: Spec): string[] {
   return [spec.nome, ...spec.altriNomi].filter((n) => parole(n).length > 0);
 }
 
-export function giudica(spec: Spec, annuncio: Pick<AnnuncioLetto, 'titolo' | 'prezzo' | 'prezzoTotale' | 'condizione' | 'valuta'>): Giudizio {
+/** Quello che serve per giudicare un annuncio. La descrizione: `undefined` o `null` se non è stata letta. */
+export type DaGiudicare = Pick<AnnuncioLetto, 'titolo' | 'prezzo' | 'prezzoTotale' | 'condizione' | 'valuta'> & { descrizione?: string | null };
+
+/**
+ * Confronta un annuncio con le regole di una ricerca, già quelle del suo marketplace (`specPer`).
+ * Le parole si cercano dove dice `ambito`; le escluse valgono sempre nel titolo, e nella descrizione se si cerca anche lì.
+ * Accessori, copie e altri modelli si riconoscono solo dal titolo: la descrizione ne parla troppo spesso per dire che mancano.
+ */
+export function giudica(spec: Spec, annuncio: DaGiudicare): Giudizio {
   const titolo = parole(annuncio.titolo);
   const nomi = nomiDi(spec);
   const motivi: Motivo[] = [];
@@ -95,32 +106,68 @@ export function giudica(spec: Spec, annuncio: Pick<AnnuncioLetto, 'titolo' | 'pr
   const ok = (testo: string): void => void motivi.push({ tipo: 'ok', testo });
   const dubbio = (testo: string): void => void motivi.push({ tipo: 'dubbio', testo });
   const blocchi: string[] = [];
+  const ambito = spec.ambito ?? 'titolo';
+  const nelTitolo = ambito !== 'descrizione';
+  const nellaDescrizione = ambito !== 'titolo';
+  const descrizione = nellaDescrizione && typeof annuncio.descrizione === 'string' ? parole(annuncio.descrizione) : null;
+  // La descrizione servirebbe ma non è stata letta: quello che manca nel titolo potrebbe essere lì.
+  const daLeggere = nellaDescrizione && descrizione === null;
+  const l: Larghezza = { radici: spec.varianti !== false, simili: spec.tolleranza !== false };
+  const forme = (v: string): string[] => (spec.varianti !== false ? [v, ...famiglia(v)] : [v]);
+  const c = (testo: string[] | null, v: string): boolean => testo !== null && forme(v).some((f) => contieneEspressione(testo, f, l) !== null);
+  const attese: string[] = [];
 
   // 1. L'oggetto
-  const nome = nomi.length ? trovaNome(titolo, nomi) : { livello: 'filtri' as Livello, nome: '', dove: null };
+  let nome: Trovato = { livello: 'filtri', nome: '', dove: null };
+  if (nomi.length) {
+    const t = nelTitolo ? trovaNome(titolo, nomi, spec.esatta === true, l) : { livello: 'nessuno' as Livello, nome: '', dove: null };
+    const inDescrizione = descrizione === null ? undefined : nomi.find((n) => (spec.esatta ? trovaFrase(descrizione, parole(n)) : contieneEspressione(descrizione, n, l)) !== null);
+    if (ambito === 'titolo' || (ambito === 'entrambi' && t.livello !== 'nessuno')) nome = t;
+    else if (ambito === 'entrambi') nome = inDescrizione ? { livello: 'descrizione', nome: inDescrizione, dove: null } : { livello: daLeggere ? 'attesa' : 'nessuno', nome: '', dove: null };
+    else if (inDescrizione) {
+      // Solo nella descrizione: deve esserci lì. Se c'è anche nel titolo, come frase, vale per intero.
+      const anche = trovaNome(titolo, [inDescrizione], true, l);
+      nome = anche.livello === 'frase' ? anche : { livello: 'descrizione', nome: inDescrizione, dove: null };
+    } else nome = { livello: daLeggere ? 'attesa' : 'nessuno', nome: '', dove: null };
+  }
   let punti: number = PUNTI.categoria;
   switch (nome.livello) {
     case 'frase': punti += PUNTI.frase; ok(`«${nome.nome}» è nel titolo`); break;
     case 'sparse': punti += PUNTI.sparse; dubbio(`Nel titolo ci sono tutte le parole di «${nome.nome}», ma non in fila`); break;
     case 'simile': punti += PUNTI.sparse; dubbio(`Somiglia a «${nome.nome}», forse scritto male`); break;
     case 'parte': punti += PUNTI.inParte; dubbio(`Nel titolo c'è solo una parte di «${nome.nome}»`); break;
+    case 'descrizione': punti += PUNTI.descrizione; dubbio(`«${nome.nome}» è nella descrizione, non nel titolo`); break;
     case 'filtri': punti += PUNTI.frase; ok(spec.link ? 'Rispetta i filtri del link' : 'È nella categoria scelta'); break;
+    case 'attesa': break;
     case 'nessuno':
       return {
         corrispondenza: 'estranea', esito: 'scartato', punti: 0, etichette,
-        motivi: [{ tipo: 'no', testo: `Nel titolo non c'è «${nomi[0] ?? ''}»` }],
+        motivi: [{ tipo: 'no', testo: ambito === 'descrizione' ? `Nella descrizione non c'è «${nomi[0] ?? ''}»` : ambito === 'entrambi' ? `Né il titolo né la descrizione nominano «${nomi[0] ?? ''}»` : `Nel titolo non c'è «${nomi[0] ?? ''}»` }],
       };
   }
+  if (spec.esatta && nomi.length && ['sparse', 'simile', 'parte'].includes(nome.livello)) blocchi.push(`Non c'è la frase esatta «${nome.nome}»`);
 
   // 2. I blocchi: basta uno
   const richiesta = RICHIESTE.find((r) => titolo.join(' ').startsWith(`${r} `));
   if (richiesta) blocchi.push(`È una richiesta d'acquisto: inizia con «${richiesta}»`);
   for (const e of spec.escluse) {
-    const forma = [e, ...famiglia(e)].find((f) => contieneEspressione(titolo, f));
-    if (forma) blocchi.push(forma === e ? `Contiene «${e}», che hai escluso` : `Contiene «${forma}», come «${e}» che hai escluso`);
+    const forma = forme(e).find((f) => contieneEspressione(titolo, f, l));
+    if (forma) { blocchi.push(forma === e ? `Contiene «${e}», che hai escluso` : `Contiene «${forma}», come «${e}» che hai escluso`); continue; }
+    // Nella descrizione «senza espansioni» non vuol dire che è un'espansione.
+    const nellaDescr = descrizione === null ? undefined : forme(e).find((f) => tutteLeVolte(descrizione, f, l).some((d) => !negata(descrizione, d)));
+    if (nellaDescr) blocchi.push(nellaDescr === e ? `La descrizione contiene «${e}», che hai escluso` : `La descrizione contiene «${nellaDescr}», come «${e}» che hai escluso`);
   }
   for (const o of spec.obbligatorie) {
-    if (![o, ...famiglia(o)].some((f) => contieneEspressione(titolo, f))) blocchi.push(`Manca «${o}»`);
+    if (nelTitolo && c(titolo, o)) continue;
+    if (c(descrizione, o)) { ok(`«${o}» è nella descrizione`); continue; }
+    if (daLeggere) attese.push(o);
+    else blocchi.push(ambito === 'descrizione' ? `Nella descrizione manca «${o}»` : `Manca «${o}»`);
+  }
+  if (spec.alternative?.length) {
+    const una = spec.alternative.find((a) => (nelTitolo && c(titolo, a)) || c(descrizione, a));
+    if (una) ok(`C'è «${una}»`);
+    else if (daLeggere) attese.push(spec.alternative[0]!);
+    else blocchi.push(spec.alternative.length === 1 ? `Manca «${spec.alternative[0]}»` : `Non c'è nessuna tra ${spec.alternative.map((a) => `«${a}»`).join(', ')}`);
   }
   if (annuncio.prezzo !== null) {
     const p = euro(annuncio.prezzo, annuncio.valuta);
@@ -144,7 +191,8 @@ export function giudica(spec: Spec, annuncio: Pick<AnnuncioLetto, 'titolo' | 'pr
   // 4. Variante
   const variante = parole(spec.variante);
   if (!variante.length) punti += PUNTI.variante;
-  else if (contieneEspressione(titolo, spec.variante) ?? trovaFrase(titolo, variante)) { punti += PUNTI.variante; ok(`È «${spec.variante}»`); }
+  else if (contieneEspressione(titolo, spec.variante, l) ?? trovaFrase(titolo, variante)) { punti += PUNTI.variante; ok(`È «${spec.variante}»`); }
+  else if (descrizione !== null && (contieneEspressione(descrizione, spec.variante, l) ?? trovaFrase(descrizione, variante))) { punti += PUNTI.variante; ok(`È «${spec.variante}», lo dice la descrizione`); }
   else {
     const diversa = varianteDiversa(titolo, variante);
     if (diversa) { punti += PUNTI.varianteDiversa; dubbio(`È «${diversa}», non «${spec.variante}»`); }
@@ -190,6 +238,13 @@ export function giudica(spec: Spec, annuncio: Pick<AnnuncioLetto, 'titolo' | 'pr
   if (rotto) { punti += PUNTI.dubbio; dubbio(`Forse non è integro: «${rotto.voce}»`); etichette.push('forse rotto'); }
 
   punti = Math.max(0, Math.min(100, punti));
+
+  // Il titolo non basta e niente lo esclude già: prima di decidere va letta la descrizione.
+  if (nome.livello === 'attesa' || attese.length) {
+    const cosa = nome.livello === 'attesa' ? `«${nomi[0] ?? ''}»` : attese.map((a) => `«${a}»`).join(', ');
+    if (blocchi.length) return { corrispondenza: 'estranea', esito: 'scartato', punti: 0, etichette, motivi: [...blocchi.map((testo): Motivo => ({ tipo: 'no', testo })), ...motivi] };
+    return { corrispondenza: 'estranea', esito: 'scartato', punti: 0, etichette, serveDescrizione: true, motivi: [{ tipo: 'dubbio', testo: `Nel titolo non c'è ${cosa}: serve la descrizione` }, ...motivi] };
+  }
 
   let corrispondenza: Corrispondenza;
   let esito: Esito;
@@ -246,4 +301,16 @@ export function parolePerEscludere(spec: Spec, titolo: string, buoni: string[], 
     .sort((a, b) => Number(b.nota) - Number(a.nota) || (b.evita - b.danni * 2) - (a.evita - a.danni * 2) || b.parola.length - a.parola.length)
     .slice(0, massimo)
     .map(({ parola, evita }) => ({ parola, evita }));
+}
+
+/**
+ * Giudica con le regole che valgono per il marketplace dell'annuncio, più quelle che esistono solo lì
+ * (su eBay: asta o «Compralo subito», che il filtro di eBay non garantisce fuori dalle categorie foglia).
+ */
+export function giudicaPer(spec: Spec, fonte: Fonte, annuncio: DaGiudicare & { vendita?: 'asta' | 'subito' | null }): Giudizio {
+  const g = giudica(specPer(spec, fonte), annuncio);
+  const vendita = mercatoDi(spec, fonte).vendita;
+  if (fonte !== 'ebay' || !vendita || vendita === 'tutte' || !annuncio.vendita || annuncio.vendita === vendita || g.corrispondenza === 'estranea') return g;
+  const testo = annuncio.vendita === 'asta' ? 'È un\'asta: cerchi solo «Compralo subito»' : 'È a prezzo fisso: cerchi solo le aste';
+  return { ...g, corrispondenza: 'esclusa', esito: 'scartato', motivi: [{ tipo: 'no', testo }, ...g.motivi] };
 }

@@ -1,6 +1,6 @@
 # Cosa è provato e cosa no
 
-Numeri del 16 dicembre 2026, versione 0.2.0, su Linux con Node 22.23.5. Tutte le prove usano servizi finti: nessuna apre Vinted, Subito, Telegram o Google.
+Numeri del 18 dicembre 2026, versione 0.4.0, su Linux con Node 22.23.5 e 26.15.0 (stessi risultati). Tutte le prove usano servizi finti: nessuna apre Vinted, eBay, Subito, Wallapop, Telegram o Google.
 
 ## Come si lanciano
 
@@ -17,22 +17,26 @@ TEST_DATABASE_URL=postgres://… npm run integrazione    # le stesse su PostgreS
 | Gruppo | Superate | Cosa dimostra |
 | --- | --- | --- |
 | Unità: confronto | 19/19 | titoli in più lingue, scatole vuote, ricambi, accessori, altri modelli, prezzi, conteggi dell'anteprima, frasi del bot |
+| Unità: ricerca avanzata | 23/23 | titolo, descrizione o entrambi, alternative, frase esatta, interruttori, negazioni, priorità, regole per marketplace, schema 2, link di un annuncio, link di Wallapop e Subito |
+| Unità: eBay | 14/14 | interfaccia ufficiale (forma dalla documentazione); pagine del sito con la forma vista il 18/12: parametri, carte senza virgolette, carta finta, prezzo barrato, aste, zero risultati, verifiche, pagina dell'annuncio, descrizione |
 | Unità: Vinted e Subito | 17/17 | link e filtri, lettura della pagina, robots.txt, email di Subito (forma dedotta) |
 | Unità: base | 12/12 | ore, intervallo a scelta e ore di silenzio, cifratura, link firmati, configurazione |
+| Integrazione: marketplace | 23/23 | aggiornamento dalla 0.2.0; eBay letto, errori, limite, asta, 6 ore, notifiche di cancellazione; descrizioni e «venduto» di Vinted con i loro tetti; avvisi spenti, pausa, ribassi dei preferiti, riepilogo; gruppi, duplicati, storico, ignora, acquistato, etichette, ricerca globale, CSV ed Excel; eBay senza chiavi dalle pagine del sito (nome onesto, niente robots.txt, 403 e verifica fermano solo eBay, pagina cambiata, descrizione, preferiti venduti o tolti); Gmail in sola lettura |
 | Integrazione: motore | 21/21 | punto di partenza, letture condivise, pausa di 30 secondi, stop ai blocchi, ribassi, riavvio a metà |
 | Integrazione: avvisi | 24/24 | più email, conferme, Telegram e gruppi, messaggi distanziati, «troppi messaggi», ore di silenzio, nessun doppione, «Non c'entra» |
 | Integrazione: pagina e accesso | 18/18 | Google, ognuno vede solo il suo, richieste cattive, cancellazione dell'account |
 | Integrazione: casella e notifiche | 4/4 | lettura della posta inoltrata, notifiche cifrate |
 | Integrazione: avvio | 4/4 | aggiornamento dei dati dalla 0.1, due processi insieme, due Scoutly sugli stessi dati, configurazione sbagliata |
-| **Unità e integrazione** | **119/119** | con PGlite, il database di casa |
-| Integrazione su PostgreSQL 16 | 71/71 | il database del server (in Docker sarà il 17) |
-| Nel browser (Chromium) | 37/37 | vedi sotto |
+| **Unità e integrazione** | **179/179** | con PGlite, il database di casa |
+| Integrazione su PostgreSQL 16 | 94/94 | il database del server (in Docker sarà il 17) |
+| Nel browser (Chromium) | 48/48 | vedi sotto |
 
 Nel browser, con clic veri sulla pagina:
 
 | Gruppo | Superate | Percorso |
 | --- | --- | --- |
 | Ricerca | 10/10 | accesso, barra, anteprima, ritocchi, attivazione, email, «+1» nel menu, «Non c'entra», dettaglio, modifica, link |
+| Più marketplace | 11/11 | ricerca su Vinted, eBay e Wallapop con regole per eBay e link di Wallapop; marketplace e priorità nelle schede; duplica, gruppi, azioni insieme, storico; ricerca globale ed esportazione senza eBay; etichette, ignora, acquistato; pausa e riepilogo; chiavi e indirizzo di eBay; telefono; eBay senza chiavi dalla ricerca all'annuncio trovato |
 | Canali | 9/9 | email con codice, Telegram, gruppo, notifiche, ore di silenzio, ogni quanto guardare |
 | Senza entrare | 5/5 | conferma dall'email, privacy, Google che dice di no, cancellazione dell'account |
 | A casa | 6/6 | avvio senza accesso, bot collegato dalla pagina, categoria, report, altri siti respinti |
@@ -50,6 +54,10 @@ Il confronto è stato provato anche sui titoli letti su Vinted il 15 dicembre (n
 | Cosa | Perché | Come si prova |
 | --- | --- | --- |
 | Vinted letto da Scoutly, da casa o da un server | finora le pagine le ha aperte solo il Chrome di Andrea | prova 1 |
+| eBay letto dal server senza chiavi | la forma delle pagine è misurata il 18/12 dal browser di Andrea; come risponde eBay a un server non si sa | prova 6 |
+| eBay con chiavi vere | forme e limiti vengono dalla documentazione di eBay | facoltativa |
+| Pagine degli annunci di Vinted lette dal server; annuncio venduto | la pagina è misurata il 18/12, il «venduto» è dedotto | prova 7 |
+| Gmail in sola lettura su Railway | IMAP su Railway non provato | prova 8 |
 | Telegram, Gmail, notifiche e Google veri | servono le chiavi di chi lo usa | prove 2, 3 e 4 |
 | Email di Subito | la forma è dedotta | prova 5 |
 | `Avvia-Scoutly.cmd` su Windows, Mac | nessun computer collegato | prova 1, oppure *Actions > CI > Run workflow* |
@@ -60,12 +68,16 @@ Il confronto è stato provato anche sui titoli letti su Vinted il 15 dicembre (n
 
 ## Prove dal vero, in quest'ordine
 
-Se la prima non passa, le altre non servono.
+Se la prima non passa, le altre non servono. Chi aggiorna dalla 0.2.0 parte da qui: `/salute` deve dire 0.3.0, le ricerche devono esserci ancora e Vinted deve leggere come prima.
 
 1. **Vinted.** Sul tuo computer apri `Avvia-Scoutly`, cerca «Terrorscape max 60» e guarda l'anteprima. Deve mostrare annunci che su Vinted ci sono davvero.
 2. **Telegram e posta.** In *Impostazioni > Gestione* collega il bot e il Gmail dedicato, poi in *Impostazioni > Avvisi* aggiungi i canali e premi «Prova» su ognuno. Scrivi al bot `Terrorscape max 60`.
 3. **Notifiche del browser.** Attivale, premi «Prova», chiudi la pagina e aspetta la fascia oraria successiva.
 4. **Online.** Segui [RELEASE.md](RELEASE.md). Prima di tutto `./deploy/prova-vinted.sh terrorscape max 60`: se Vinted rifiuta, quella macchina non va bene. Poi entra con due account Google diversi e controlla che ognuno veda solo le sue ricerche.
 5. **Subito.** Inoltra un avviso vero e guarda *Impostazioni > Marketplace*.
+6. **eBay.** L'anteprima di una ricerca con eBay, per esempio «Terrorscape max 60»: gli annunci devono esistere su eBay.it con quel prezzo. Se eBay risulta fermo fino a domani, da quel server non si legge: niente tentativi, eventualmente le chiavi ufficiali ([RELEASE.md](RELEASE.md), passo 6b).
+7. **Descrizione su Vinted.** Una ricerca «nel titolo e nella descrizione»: l'anteprima chiede di aspettare, poi decide. Nel report non devono comparire rifiuti di Vinted.
+8. **Subito su Railway.** Collega Gmail: deve risultare «Solo lettura». Poi un avviso vero di Subito inoltrato.
+9. **Avvisi.** Una ricerca con Wallapop: il link apre la ricerca giusta e compare nel riepilogo del giorno. Pausa per un'ora: niente messaggi, poi riprendono.
 
 Dopo due giorni: gli avvisi arrivati sono giusti? Ne manca qualcuno che su Vinted c'è? Il report dice se ci sono stati rifiuti.

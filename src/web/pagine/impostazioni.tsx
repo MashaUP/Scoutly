@@ -1,4 +1,4 @@
-import { ClipboardCopy, Copy, Download, ExternalLink, LogOut, Mail, Play, Send, Trash2 } from 'lucide-react';
+import { BellOff, ClipboardCopy, Copy, Download, ExternalLink, KeyRound, LogOut, Mail, Play, Send, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Attesa, Bottone, Campo, Finestra, Guasto, Interruttore, Linguette, Testo, useAzione, useMessaggi } from '../componenti/base.tsx';
 import { Canali } from '../componenti/canali.tsx';
@@ -17,7 +17,40 @@ const ORE = Array.from({ length: 24 }, (_, h) => h);
 
 const Blocco = ({ titolo, sotto, id, children }: { titolo: string; sotto?: ReactNode; id?: string; children: ReactNode }) => <section className="riquadro blocco" id={id}><h2>{titolo}</h2>{sotto && <p className="tenue">{sotto}</p>}{children}</section>;
 
-const salvaIo = async (cambi: Partial<Io>): Promise<void> => { await api('/io', 'PUT', cambi); aggiorna('/io', '/dashboard', '/ricerche'); };
+const salvaIo = async (cambi: Record<string, unknown>): Promise<void> => { await api('/io', 'PUT', cambi); aggiorna('/io', '/dashboard', '/ricerche'); };
+
+/** Pausa degli avvisi, riepilogo del giorno e ribassi dei preferiti. */
+function PausaERiepilogo({ io }: { io: Io }) {
+  const { occupato, fai } = useAzione();
+  const [quando, scegli] = useState('');
+  const n = io.notifiche;
+  const pausa = (fino: Date | null): void => void fai('pausa', () => salvaIo({ notificheFermeFino: fino ? fino.toISOString() : null }), fino ? 'Avvisi in pausa' : 'Avvisi ripresi');
+  const domattina = (): Date => { const d = new Date(); d.setDate(d.getDate() + (d.getHours() >= 8 ? 1 : 0)); d.setHours(8, 0, 0, 0); return d; };
+  return (
+    <>
+      <Blocco titolo="Pausa degli avvisi" sotto="In pausa Scoutly continua a cercare: gli annunci li trovi qui, ma non ti scrive. Al massimo 30 giorni.">
+        {n.fermeFino ? <div className="pronto"><p><span className="bollo bollo-cosi"><BellOff size={14} aria-hidden="true" /> In pausa</span> fino {tra(n.fermeFino)}</p><Bottone icona={Play} carica={occupato === 'pausa'} onClick={() => pausa(null)}>Riprendi adesso</Bottone></div> : (
+          <div className="in-riga">
+            <Bottone piccolo onClick={() => pausa(new Date(Date.now() + 3600_000))}>Per un'ora</Bottone>
+            <Bottone piccolo onClick={() => pausa(domattina())}>Fino a domattina</Bottone>
+            <Bottone piccolo onClick={() => pausa(new Date(Date.now() + 3 * 86_400_000))}>Per tre giorni</Bottone>
+            <span className="con-azione"><input className="testo" type="datetime-local" aria-label="Fino a quando" value={quando} onChange={(e) => scegli(e.target.value)} />
+              <Bottone piccolo disabled={!quando} carica={occupato === 'pausa'} onClick={() => pausa(new Date(quando))}>Metti in pausa</Bottone></span>
+          </div>
+        )}
+      </Blocco>
+      <Blocco titolo="Riepilogo del giorno" sotto="Una volta al giorno, sui canali di serie: quanti annunci nuovi per ricerca, i migliori e le ricerche da guardare a mano su Wallapop.">
+        <div className="silenzio">
+          <Interruttore nome="Riepilogo del giorno" acceso={n.riepilogoOra !== null} disabled={occupato !== null} cambia={(si) => void fai('r', () => salvaIo({ riepilogoOra: si ? 21 : null }), 'Salvato')} />
+          {n.riepilogoOra === null ? <span className="tenue">Spento</span> : <label>alle <select value={n.riepilogoOra} onChange={(e) => void fai('r', () => salvaIo({ riepilogoOra: Number(e.target.value) }), 'Salvato')}>{ORE.map((h) => <option key={h} value={h}>{h}:00</option>)}</select></label>}
+        </div>
+      </Blocco>
+      <Blocco titolo="Ribassi dei preferiti" sotto="Quando un annuncio salvato scende di prezzo, ti avviso ogni volta.">
+        <div className="silenzio"><Interruttore nome="Ribassi dei preferiti" acceso={n.avvisaRibassi} disabled={occupato !== null} cambia={(si) => void fai('rb', () => salvaIo({ avvisaRibassi: si }), 'Salvato')} /><span className="tenue">{n.avvisaRibassi ? 'Accesi' : 'Spenti'}</span></div>
+      </Blocco>
+    </>
+  );
+}
 
 export async function copia(testo: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(testo); return true; } catch { return false; }
@@ -40,6 +73,7 @@ function Avvisi({ io }: { io: Io }) {
           </>}
         </div>
       </Blocco>
+      <PausaERiepilogo io={io} />
     </>
   );
 }
@@ -52,12 +86,13 @@ function QuandoGuardare({ io }: { io: Io }) {
   const fusi = Intl.supportedValuesOf('timeZone');
   return (
     <>
-      <Blocco titolo="Quando guardare su Vinted" sotto="Vale per tutte le ricerche che non hanno una scelta loro: si cambia anche dentro ogni ricerca.">
+      <Blocco titolo="Quando guardare su Vinted ed eBay" sotto="Vale per tutte le ricerche che non hanno una scelta loro: si cambia anche dentro ogni ricerca, e per ogni marketplace.">
         <Intervallo valore={intervallo} cambia={(n, definitivo) => { mettiIntervallo(n ?? io.intervallo); if (definitivo && n !== null && n !== io.intervallo) void fai('intervallo', () => salvaIo({ intervallo: n }), 'Salvato'); }} />
         <p className="etichetta-campo">In quali ore</p>
         <Orari scelti={orari} cambia={(o) => { imposta(o); void fai('orari', () => salvaIo({ orari: o })); }} />
         <Riepilogo orari={orari} intervallo={intervallo} perTutte />
-        {m && <p className="tenue">Tra una pagina e l'altra aspetto {m.ritmo.intervalloSec} secondi e mi fermo a {m.ritmo.pagineGiorno.toLocaleString('it-IT')} al giorno, per tutti insieme.{m.ritmo.previste > 0 && <> Le ricerche attive ne chiedono {m.ritmo.previste.toLocaleString('it-IT')}{m.ritmo.giri === null ? ': c\'è posto per tutte.' : `, più di quante ce ne stanno: ognuna ne avrà al massimo ${m.ritmo.giri}, quindi quelle più fitte rallentano.`}</>}</p>}
+        {m?.ritmi?.ebay && <p className="tenue">eBay: una richiesta ogni {m.ritmi.ebay.intervalloSec} secondi, al massimo {m.ritmi.ebay.pagineGiorno.toLocaleString('it-IT')} al giorno (oggi {m.ritmi.ebay.pagine.toLocaleString('it-IT')}).</p>}
+        {m && <p className="tenue">Vinted: tra una pagina e l'altra aspetto {m.ritmo.intervalloSec} secondi e mi fermo a {m.ritmo.pagineGiorno.toLocaleString('it-IT')} al giorno, per tutti insieme.{m.ritmo.previste > 0 && <> Le ricerche attive ne chiedono {m.ritmo.previste.toLocaleString('it-IT')}{m.ritmo.giri === null ? ': c\'è posto per tutte.' : `, più di quante ce ne stanno: ognuna ne avrà al massimo ${m.ritmo.giri}, quindi quelle più fitte rallentano.`}</>}</p>}
       </Blocco>
       <Blocco titolo="Fuso orario"><Campo nome="Gli orari sono di">{(id) => <select id={id} value={io.fuso} onChange={(e) => void fai('fuso', () => salvaIo({ fuso: e.target.value }), 'Salvato')}>{!fusi.includes(io.fuso) && <option>{io.fuso}</option>}{fusi.map((f) => <option key={f} value={f}>{f.replace(/_/g, ' ')}</option>)}</select>}</Campo></Blocco>
     </>
@@ -89,7 +124,15 @@ function Marketplace() {
   if (!m) return errore ? <Guasto errore={errore} riprova={ricarica} /> : <Attesa righe={3} alta />;
   return (
     <>
-      <Blocco titolo="Marketplace" sotto="Spegnerne uno ferma le letture. Le ricerche restano."><ul className="lista-market">{m.voci.map((v) => <RigaMarketplace key={v.id} m={v} lungo />)}</ul></Blocco>
+      <Blocco titolo="Marketplace" sotto="Spegnerne uno vale solo per te: le tue ricerche restano, ma lì non si guarda."><ul className="lista-market">{m.voci.map((v) => <RigaMarketplace key={v.id} m={v} lungo />)}</ul></Blocco>
+      <Blocco titolo="Come funziona ogni marketplace">
+        <dl className="come-funziona">
+          <dt>Vinted</dt><dd>Scoutly apre la pagina pubblica dei risultati, con calma. Per cercare nella descrizione apre anche la pagina dell'annuncio, solo quando serve.</dd>
+          <dt>eBay</dt><dd>Come per Vinted: Scoutly apre la pagina pubblica dei risultati, con calma, e la pagina dell'annuncio solo quando serve. Se chi gestisce Scoutly mette le chiavi dell'interfaccia ufficiale, usa quella. Gli annunci di eBay restano fuori da statistiche ed esportazioni.</dd>
+          <dt>Subito</dt><dd>Nessuna lettura del sito: Scoutly legge gli avvisi email delle ricerche salvate su Subito che gli inoltri.</dd>
+          <dt>Wallapop</dt><dd>Le sue condizioni vietano i programmi che leggono il sito: Scoutly prepara il link della ricerca con i filtri e te lo ricorda nel riepilogo del giorno.</dd>
+        </dl>
+      </Blocco>
       <Blocco titolo="Collegare Subito" id="subito"><GuidaSubito s={m.subito} /></Blocco>
       <Blocco titolo="Ultimi sguardi"><Diario voci={m.diario} /></Blocco>
     </>
@@ -120,9 +163,73 @@ function Account({ io }: { io: Io }) {
 }
 
 type Stato = {
-  telegram: { pronto: boolean; daAmbiente: boolean; bot: string | null }; gmail: { pronto: boolean; daAmbiente: boolean; indirizzo: string | null };
-  vinted: { stato: string; motivo: string | null; finoA: string | null; oggi: number; massimo: number; stop: { quando: string; motivo: string }[] }; numeri: { utenti: number; ricerche: number; riuscite: number; fallite: number };
+  telegram: { pronto: boolean; daAmbiente: boolean; bot: string | null }; gmail: { pronto: boolean; daAmbiente: boolean; indirizzo: string | null; soloLettura: boolean };
+  vinted: { stato: string; motivo: string | null; finoA: string | null; oggi: number; dettagli: number; massimo: number; dettagliMassimo: number; stop: { quando: string; motivo: string }[] }; numeri: { utenti: number; ricerche: number; riuscite: number; fallite: number };
+  ebay: { pronto: boolean; daAmbiente: boolean; idCliente: string | null; verifica: boolean; endpoint: string; stato: string; motivo: string | null; finoA: string | null; pagine: number; dettagli: number; massimo: number };
 };
+
+/** L'indirizzo per le notifiche di cancellazione degli account eBay, da incollare sul portale, con il pulsante per copiarlo. */
+function IndirizzoEbay({ endpoint }: { endpoint: string }) {
+  const di = useMessaggi();
+  return <span className="copia"><code>{endpoint}</code><Bottone piccolo icona={Copy} onClick={() => void copia(endpoint).then((ok) => di(ok ? 'Indirizzo copiato' : 'Copialo a mano', { male: !ok }))}>Copia</Bottone></span>;
+}
+
+/** Il codice con cui eBay verifica l'indirizzo: si genera qui, si salva qui e si incolla sul portale. */
+function CodiceEbay({ verifica, mettiVerifica, dopo }: { verifica: string; mettiVerifica: (v: string) => void; dopo: () => void }) {
+  const { occupato, fai } = useAzione();
+  const di = useMessaggi();
+  const nuovoCodice = (): void => { const v = Array.from(crypto.getRandomValues(new Uint8Array(30)), (b) => b.toString(16).padStart(2, '0')).join('').slice(0, 48); mettiVerifica(v); };
+  return (
+    <>
+      <Campo nome="Codice di verifica" aiuto="Da 32 a 80 caratteri. Va salvato qui e incollato sul portale di eBay.">{(i, d) => <span className="con-azione"><Testo id={i} aria-describedby={d} spellCheck={false} value={verifica} onChange={(e) => mettiVerifica(e.target.value.trim())} /><Bottone piccolo tono="lieve" onClick={nuovoCodice}>Genera</Bottone></span>}</Campo>
+      {verifica.length >= 32 && <p className="in-riga"><Bottone piccolo icona={Copy} onClick={() => void copia(verifica).then((ok) => di(ok ? 'Codice copiato' : 'Copialo a mano', { male: !ok }))}>Copia il codice</Bottone>
+        <Bottone piccolo carica={occupato === 'verifica'} onClick={() => void fai('verifica', async () => { await api('/gestione/ebay/verifica', 'PUT', { verifica }); dopo(); }, 'Codice salvato: ora puoi salvare l\'indirizzo su eBay')}>Salva solo il codice</Bottone></p>}
+    </>
+  );
+}
+
+/** Le chiavi di eBay: guida breve, endpoint da copiare sul portale, prova delle chiavi prima di salvarle. */
+function ChiaviEbay({ s, dopo }: { s: Stato['ebay']; dopo: () => void }) {
+  const { occupato, fai } = useAzione();
+  const [id, mettiId] = useState('');
+  const [segreto, mettiSegreto] = useState('');
+  const [verifica, mettiVerifica] = useState('');
+  const fermo = s.stato !== 'attiva';
+  return (
+    <Blocco titolo="eBay" sotto="Facoltativo. Senza chiavi Scoutly legge le pagine pubbliche del sito, come per Vinted. Con le chiavi gratuite di produzione usa l'interfaccia ufficiale.">
+      {s.pronto ? (
+        <div className="pronto">
+          <p><span className={`bollo bollo-${fermo ? 'male' : 'bene'}`}>{fermo ? 'Fermo' : 'Collegato'}</span> App ID {s.idCliente} · oggi {s.pagine.toLocaleString('it-IT')} chiamate di {s.massimo.toLocaleString('it-IT')}</p>
+          {fermo && <p className="testo-male">{s.motivo}{s.finoA ? `. Riprende ${tra(s.finoA)}.` : ''}</p>}
+          {s.daAmbiente ? <p className="tenue">Chiavi impostate sul server.</p> : <Bottone piccolo icona={Trash2} carica={occupato === 'via-ebay'} onClick={() => void fai('via-ebay', async () => { await api('/gestione/ebay', 'DELETE'); dopo(); }, 'Chiavi di eBay tolte')}>Togli le chiavi</Bottone>}
+          {fermo && <Bottone piccolo icona={Play} carica={occupato === 'riprendi-ebay'} onClick={() => void fai('riprendi-ebay', async () => { await api('/gestione/ebay/riprendi', 'POST', {}); dopo(); }, 'eBay ripreso')}>Riprendi adesso</Bottone>}
+          <p className="tenue">Indirizzo per le notifiche di cancellazione degli account (portale di eBay, «Alerts &amp; Notifications»):</p>
+          <IndirizzoEbay endpoint={s.endpoint} />
+          {s.verifica ? <p className="tenue">Codice di verifica salvato: eBay può confermare l'indirizzo.</p> : (
+            <>
+              <p className="testo-male">Manca il codice di verifica: eBay non può confermare l'indirizzo e potrebbe sospendere le chiavi.</p>
+              <CodiceEbay verifica={verifica} mettiVerifica={mettiVerifica} dopo={dopo} />
+            </>
+          )}
+        </div>
+      ) : (
+        <form onSubmit={(e) => { e.preventDefault(); void fai('ebay', async () => { await api('/gestione/ebay', 'PUT', { id, segreto, verifica }); mettiSegreto(''); dopo(); }, 'Chiavi di eBay salvate'); }}>
+          <ol className="passaggi">
+            <li>Crea un account su <a href="https://developer.ebay.com/signin" target="_blank" rel="noreferrer noopener">developer.ebay.com<ExternalLink size={14} aria-hidden="true" /></a> e un'applicazione.</li>
+            <li>Genera un codice di verifica qui sotto, poi in «Alerts &amp; Notifications» scegli «Marketplace account deletion»: incolla l'indirizzo e il codice, e salva. Scoutly risponde da solo alla prova di eBay.
+              <IndirizzoEbay endpoint={s.endpoint} /></li>
+            <li>In «Application Keys» copia App ID (Client ID) e Cert ID (Client Secret) di <strong>produzione</strong>.</li>
+          </ol>
+          {s.verifica ? null : <CodiceEbay verifica={verifica} mettiVerifica={mettiVerifica} dopo={dopo} />}
+          <Campo nome="App ID (Client ID)">{(i) => <Testo id={i} spellCheck={false} autoComplete="off" value={id} onChange={(e) => mettiId(e.target.value)} />}</Campo>
+          <Campo nome="Cert ID (Client Secret)" aiuto="Resta cifrato sul server e non si rivede più.">{(i, d) => <Testo id={i} aria-describedby={d} type="password" autoComplete="off" spellCheck={false} value={segreto} onChange={(e) => mettiSegreto(e.target.value)} />}</Campo>
+          <Bottone type="submit" tono="primo" icona={KeyRound} disabled={!id.trim() || !segreto.trim()} carica={occupato === 'ebay'}>Prova e salva le chiavi</Bottone>
+          {s.verifica && <p className="tenue">Il codice di verifica è già salvato.</p>}
+        </form>
+      )}
+    </Blocco>
+  );
+}
 
 function Gestione() {
   const { dati: s, errore, ricarica } = useDati<Stato>('/gestione/stato', 20_000);
@@ -146,7 +253,8 @@ function Gestione() {
         )}
       </Blocco>
       <Blocco titolo="Posta di Scoutly" sotto="Un Gmail creato apposta: manda gli avvisi (500 al giorno) e riceve quelli di Subito.">
-        {s.gmail.pronto ? <div className="pronto"><p><span className="bollo bollo-bene">Collegata</span> {s.gmail.indirizzo}</p>{s.gmail.daAmbiente ? <p className="tenue">Impostata sul server.</p> : <Bottone piccolo icona={Trash2} carica={occupato === 'via-gmail'} onClick={() => togli('gmail')}>Scollega</Bottone>}</div> : (
+        {s.gmail.pronto ? <div className="pronto"><p><span className={`bollo bollo-${s.gmail.soloLettura ? 'cosi' : 'bene'}`}>{s.gmail.soloLettura ? 'Solo lettura' : 'Collegata'}</span> {s.gmail.indirizzo}</p>
+          {s.gmail.soloLettura && <p className="tenue">Da questo server l'invio di email è chiuso (su Railway gratuito succede): Scoutly legge gli avvisi di Subito ma non può mandare email. Gli avvisi arrivano su Telegram e nel browser.</p>}{s.gmail.daAmbiente ? <p className="tenue">Impostata sul server.</p> : <Bottone piccolo icona={Trash2} carica={occupato === 'via-gmail'} onClick={() => togli('gmail')}>Scollega</Bottone>}</div> : (
           <form onSubmit={(e) => { e.preventDefault(); void fai('gmail', async () => { await api('/gestione/gmail', 'PUT', { indirizzo, password }); mettiPassword(''); dopo(); }, 'Posta collegata'); }}>
             <ol className="passaggi"><li>Crea un Gmail nuovo, non il tuo personale.</li><li>Attiva la <a href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noreferrer noopener">verifica in due passaggi<ExternalLink size={14} aria-hidden="true" /></a>.</li><li>Crea una <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer noopener">password per le app<ExternalLink size={14} aria-hidden="true" /></a>: sono 16 lettere.</li></ol>
             <Campo nome="Indirizzo Gmail">{(id) => <Testo id={id} type="email" autoComplete="off" value={indirizzo} onChange={(e) => mettiIndirizzo(e.target.value)} />}</Campo>
@@ -155,7 +263,8 @@ function Gestione() {
           </form>
         )}
       </Blocco>
-      <Blocco titolo="Lettura di Vinted" sotto={`${s.vinted.oggi} pagine oggi, massimo ${s.vinted.massimo.toLocaleString('it-IT')}.`}>
+      <ChiaviEbay s={s.ebay} dopo={dopo} />
+      <Blocco titolo="Lettura di Vinted" sotto={`${s.vinted.oggi} pagine oggi (${s.vinted.dettagli} di singoli annunci), massimo ${s.vinted.massimo.toLocaleString('it-IT')}.`}>
         <p><span className={`bollo bollo-${fermo ? 'male' : 'bene'}`}>{fermo ? 'Ferma' : 'Attiva'}</span> {fermo ? `${s.vinted.motivo ?? ''}. ${s.vinted.finoA ? `Riprende da sola ${tra(s.vinted.finoA)}.` : 'Dopo tre stop in una settimana riparte solo a mano.'}` : 'Tutto regolare.'}</p>
         {fermo && <><p className="tenue">Prima apri Vinted dallo stesso collegamento e controlla che si veda normalmente. Se Vinted ha fermato le letture, insistere peggiora le cose.</p><Bottone icona={Play} carica={occupato === 'riprendi'} onClick={() => void fai('riprendi', async () => { await api('/gestione/vinted/riprendi', 'POST', {}); dopo(); }, 'Lettura ripresa')}>Riprendi adesso</Bottone></>}
         {s.vinted.stop.length > 0 && <details className="numeri"><summary>Ultimi stop</summary><ul className="posta">{s.vinted.stop.map((x) => <li key={x.quando}><span>{fa(x.quando)}</span><span>{x.motivo}</span></li>)}</ul></details>}

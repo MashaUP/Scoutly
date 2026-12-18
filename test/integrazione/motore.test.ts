@@ -272,7 +272,7 @@ describe('motore', () => {
     const b = await m.utente('Calma');
     await salvaRicerca(m.ctx, b, { spec: spec({ nome: 'HeroQuest' }) });
     for (let i = 0; i < 5; i++) await salvaRicerca(m.ctx, u, { spec: spec({ nome: `Terrorscape ${'abcde'[i]}` }) });
-    const r = await ritmo(m.db, 1000);
+    const r = await ritmo(m.db, 'vinted', 1000);
     assert.deepEqual([r.ricerche, r.previste, r.giri], [6, 5 * 288 + 4, 189]);
     await m.leggi();
     m.orologio.vai('2026-12-15T09:01:00Z');

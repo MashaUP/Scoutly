@@ -184,7 +184,7 @@ describe('HTTP', () => {
       const s = (c: object): object => ({ spec: { ...spec({ nome: 'X1' }), ...c } });
       const casi: [string, string, unknown][] = [
         ['POST', '/api/ricerche', 'non è json'], ['POST', '/api/ricerche', '[]'], ['POST', '/api/ricerche', {}], ['POST', '/api/ricerche', { spec: null }], ['POST', '/api/ricerche', s({ nome: '' })], ['POST', '/api/ricerche', s({ nome: 42 })],
-        ['POST', '/api/ricerche', s({ fonti: [] })], ['POST', '/api/ricerche', s({ fonti: ['ebay'] })], ['POST', '/api/ricerche', s({ link: 'https://cattivo.it/catalog' })], ['POST', '/api/ricerche', s({ link: 'https://www.vinted.it@cattivo.it/catalog' })],
+        ['POST', '/api/ricerche', s({ fonti: [] })], ['POST', '/api/ricerche', s({ fonti: ['amazon'] })], ['POST', '/api/ricerche', s({ mercati: { ebay: { prezzoA: 'tanto' } }, fonti: ['ebay'] })], ['POST', '/api/ricerche', s({ link: 'https://cattivo.it/catalog' })], ['POST', '/api/ricerche', s({ link: 'https://www.vinted.it@cattivo.it/catalog' })],
         ['POST', '/api/ricerche', s({ prezzoA: -5 })], ['POST', '/api/ricerche', s({ prezzoDa: 9000, prezzoA: 100 })], ['POST', '/api/ricerche', { ...s({}), orari: [25] }], ['POST', '/api/ricerche', { ...s({}), orari: [] }], ['POST', '/api/ricerche', { ...s({}), canali: ['x'] }],
         ['POST', '/api/anteprima', { spec: 'ciao' }], ['GET', '/api/anteprima?ids=1,2', undefined], ['GET', '/api/ricerche/1%27%20or%20true', undefined], ['GET', '/api/trovati?vista=__proto__', undefined], ['GET', '/api/trovati/../io', undefined],
         ['POST', '/api/canali/email', { indirizzo: 'a@b' }], ['POST', '/api/canali/email', { indirizzo: 'uno@x.it, due@x.it' }], ['POST', '/api/canali/email', { indirizzo: 'x@x.it\nBcc: y@y.it' }], ['POST', '/api/canali/browser', { iscrizione: { endpoint: 'https://cattivo.it/x', keys: { p256dh: 'x', auth: 'y' } } }],
@@ -260,7 +260,7 @@ describe('HTTP', () => {
       const { biscotto } = await entra();
       const r = await chiama(biscotto, 'GET', '/api/io/esporta');
       assert.match(r.r.headers.get('content-disposition')!, /scoutly-dati\.json/);
-      assert.deepEqual([r.j.formato, r.j.schema, (r.j.ricerche as []).length, (r.j.trovati as []).length, (r.j.utente as { email: string }).email], ['scoutly-dati', 1, 1, 70, 'elena@prova.it']);
+      assert.deepEqual([r.j.formato, r.j.schema, (r.j.ricerche as []).length, (r.j.trovati as []).length, (r.j.utente as { email: string }).email], ['scoutly-dati', 2, 1, 70, 'elena@prova.it']);
       assert.doesNotMatch(JSON.stringify(r.j), /segreti|impronta|google_sub|indirizzo_subito/);
     });
 

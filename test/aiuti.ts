@@ -8,11 +8,14 @@ import { SPEC_VUOTA, type Spec } from '../src/condiviso/tipi.ts';
 import { leggiConfig } from '../src/server/config.ts';
 import { creaContesto, type Contesto } from '../src/server/contesto.ts';
 import { apriInterno, apriPostgres, type Db } from '../src/server/db.ts';
+import { EBAY, VINTED } from '../src/server/fonti/connettori.ts';
+import { scordaToken } from '../src/server/fonti/ebay.ts';
 import { passo } from '../src/server/motore/lettore.ts';
 import { zittisci } from '../src/server/registro.ts';
 import { ImapFinto } from './finti/imap.ts';
 import { PostaFinta } from './finti/posta.ts';
 import { TelegramFinto, TOKEN_FINTO } from './finti/telegram.ts';
+import { CHIAVI_FINTE, EbayFinto } from './finti/ebay.ts';
 import { VintedFinto } from './finti/vinted.ts';
 
 zittisci(true);
@@ -39,27 +42,44 @@ async function database(): Promise<Db> {
 }
 
 export type Mondo = {
-  ctx: Contesto; db: Db; orologio: Orologio; vinted: VintedFinto; telegram: TelegramFinto; posta: PostaFinta; imap: ImapFinto;
+  ctx: Contesto; db: Db; orologio: Orologio; vinted: VintedFinto; ebay: EbayFinto; telegram: TelegramFinto; posta: PostaFinta; imap: ImapFinto;
   utente: (nome?: string, campi?: Record<string, unknown>) => Promise<string>;
   canale: (utente: string, tipo: string, indirizzo: string, campi?: Record<string, unknown>) => Promise<string>;
   /** Fa girare il lettore finché c'è lavoro, facendo passare il tempo tra una pagina e l'altra. */
   leggi: (massimo?: number) => Promise<number>;
+  /** Lo stesso per eBay. */
+  leggiEbay: (massimo?: number) => Promise<number>;
   chiudi: () => Promise<void>;
 };
 
 export async function mondo(opzioni: { quando?: string; env?: Record<string, string>; modo?: 'casa' | 'server'; orologio?: Orologio } = {}): Promise<Mondo> {
   const orologio = opzioni.orologio ?? new Orologio(opzioni.quando ?? '2026-12-15T06:30:00Z');
-  const [vinted, telegram, posta, imap] = await Promise.all([new VintedFinto().apri(), new TelegramFinto().apri(), new PostaFinta().apri(), new ImapFinto().apri()]);
+  const [vinted, telegram, posta, imap, ebay] = await Promise.all([new VintedFinto().apri(), new TelegramFinto().apri(), new PostaFinta().apri(), new ImapFinto().apri(), new EbayFinto().apri()]);
+  scordaToken();
   const cfg = await leggiConfig({
     NODE_ENV: 'test', SCOUTLY_MODO: opzioni.modo ?? 'server', SCOUTLY_URL: opzioni.modo === 'casa' ? 'http://localhost:3999' : 'https://scoutly.prova', DATABASE_URL: opzioni.modo === 'casa' ? '' : 'postgres://finto', SCOUTLY_CHIAVE: randomBytes(32).toString('base64'),
     GOOGLE_CLIENT_ID: 'id-finto', GOOGLE_CLIENT_SECRET: 'segreto-finto', TELEGRAM_TOKEN: TOKEN_FINTO, TELEGRAM_API: telegram.base, GMAIL_INDIRIZZO: 'scoutly.prova@gmail.com', GMAIL_PASSWORD: 'abcdabcdabcdabcd',
-    SMTP_FINTO: posta.indirizzo, IMAP_FINTO: imap.indirizzo, VINTED_FINTO: vinted.base, VINTED_INTERVALLO_SEC: '30', VINTED_ATTESA_MS: '800', ...opzioni.env,
+    SMTP_FINTO: posta.indirizzo, IMAP_FINTO: imap.indirizzo, VINTED_FINTO: vinted.base, VINTED_INTERVALLO_SEC: '30', VINTED_ATTESA_MS: '800',
+    EBAY_FINTO: ebay.base, EBAY_CLIENT_ID: CHIAVI_FINTE.id, EBAY_CLIENT_SECRET: CHIAVI_FINTE.segreto, EBAY_TOKEN_VERIFICA: 'verifica_finta_scoutly_0123456789_abcdefghij', EBAY_ATTESA_MS: '800',
+    // Ritmo e tetti dell'interfaccia ufficiale, come nelle prove della 0.3.0; le prove delle pagine del sito li cambiano da sé.
+    EBAY_INTERVALLO_SEC: '2', EBAY_CHIAMATE_GIORNO: '4500', EBAY_DETTAGLI_GIORNO: '500', EBAY_DETTAGLI_GIRO: '10', ...opzioni.env,
   });
   const db = await database();
   const ctx = await creaContesto(cfg, VERSIONE, { db, ora: orologio.ora });
   let n = 0;
+  const gira = async (c: typeof VINTED, massimo: number, passoMs: number): Promise<number> => {
+    let fatte = 0;
+    for (let giri = 0; giri < massimo; giri++) {
+      if (await passo(ctx, c)) { fatte++; orologio.t += passoMs; continue; }
+      orologio.t += passoMs;
+      if (!(await passo(ctx, c))) break;
+      fatte++;
+      orologio.t += passoMs;
+    }
+    return fatte;
+  };
   return {
-    ctx, db, orologio, vinted, telegram, posta, imap,
+    ctx, db, orologio, vinted, ebay, telegram, posta, imap,
     utente: async (nome = 'Andrea', campi = {}) => {
       const k = Object.keys(campi);
       return (await db.uno<{ id: string }>(`insert into utenti (google_sub, email, nome${k.map((x) => `, ${x}`).join('')}) values ($1, $2, $3${k.map((_, i) => `, $${i + 4}`).join('')}) returning id`, [`g${++n}`, `persona${n}@prova.it`, nome, ...Object.values(campi)]))!.id;
@@ -69,18 +89,9 @@ export async function mondo(opzioni: { quando?: string; env?: Record<string, str
       const c = { stato: 'attivo', di_serie: true, segreti, ...campi };
       return (await db.uno<{ id: string }>('insert into canali (utente_id, tipo, indirizzo, etichetta, stato, di_serie, segreti, creato_il) values ($1, $2, $3, $3, $4, $5, $6, $7) returning id', [utente, tipo, indirizzo, c.stato, c.di_serie, c.segreti, orologio.ora()]))!.id;
     },
-    leggi: async (massimo = 200) => {
-      let fatte = 0;
-      for (let giri = 0; giri < massimo; giri++) {
-        if (await passo(ctx)) { fatte++; orologio.t += 31_000; continue; }
-        orologio.t += 31_000;
-        if (!(await passo(ctx))) break;
-        fatte++;
-        orologio.t += 31_000;
-      }
-      return fatte;
-    },
-    chiudi: async () => { await Promise.all([vinted.chiudi(), telegram.chiudi(), posta.chiudi(), imap.chiudi()]); await db.chiudi(); },
+    leggi: (massimo = 200) => gira(VINTED, massimo, 31_000),
+    leggiEbay: (massimo = 200) => gira(EBAY, massimo, 3_000),
+    chiudi: async () => { await Promise.all([vinted.chiudi(), telegram.chiudi(), posta.chiudi(), imap.chiudi(), ebay.chiudi()]); await db.chiudi(); },
   };
 }
 

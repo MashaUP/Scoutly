@@ -1,6 +1,6 @@
 # Scoutly
 
-Dici una volta cosa cerchi e quanto vuoi spendere. Scoutly guarda su Vinted negli orari che scegli e ti scrive quando esce l'annuncio giusto: su Telegram, via email o con una notifica del browser.
+Dici una volta cosa cerchi e quanto vuoi spendere. Scoutly guarda su Vinted ed eBay negli orari che scegli, legge gli avvisi email di Subito, ti prepara la ricerca su Wallapop e ti scrive quando esce l'annuncio giusto: su Telegram, via email o con una notifica del browser.
 
 ![La dashboard, con annunci di prova](docs/img/dashboard.png)
 
@@ -8,15 +8,27 @@ Versione attuale e novità: [CHANGELOG.md](CHANGELOG.md). Repository privato, pa
 
 ## Cosa fa
 
-- **Cerca su Vinted da solo**, senza account e senza estensioni, nelle ore che scegli (di serie 8, 13, 18 e 22) e ogni quanti minuti vuoi, da 5 a 240.
-- **Anteprima prima di attivare:** vedi quali annunci ti avrebbe segnalato e quali no, con il motivo. Ritocchi le regole e i numeri cambiano subito.
+- **Cerca da solo** su Vinted ed eBay, senza account e senza chiavi, nelle ore che scegli (di serie 8, 13, 18 e 22) e ogni quanti minuti vuoi, da 5 a 240.
+- **Regole per marketplace:** prezzo, dove cercare le parole, ogni quanto e avvisi diversi per ognuno, sopra le regole comuni.
+- **Titolo, descrizione o entrambi**, parole alternative, frase esatta, errori di battitura e traduzioni a scelta.
+- **Anteprima prima di attivare:** vedi quali annunci ti avrebbe segnalato e quali no, con il motivo e il conto per marketplace.
 - **Capisce i titoli:** nomi in più lingue, errori di scrittura, scatole vuote, ricambi, accessori, espansioni, chi cerca invece di vendere.
-- **Avvisa dove vuoi:** Telegram, gruppi Telegram, quanti indirizzi email vuoi (ognuno confermato), browser.
+- **Avvisa dove vuoi,** con la priorità: Telegram, gruppi Telegram, quanti indirizzi email vuoi (ognuno confermato), browser. Pausa fino a 30 giorni e riepilogo del giorno.
 - **«Non c'entra»** sotto ogni avviso: propone la parola da escludere e la ricerca impara.
-- **Le tue ricerche con il «+N»**, come nel menu di Vinted: clicca la barra in alto.
-- **Subito** tramite i suoi avvisi email, se glieli inoltri. Scoutly non apre mai quel sito.
+- **Ordine:** gruppi, azioni su più ricerche insieme, storico delle modifiche, etichette, ignorati, acquistati, ricerca in tutti gli annunci, esportazione CSV ed Excel.
 
 Non compra, non scrive a chi vende, non conserva niente su chi vende.
+
+## I marketplace
+
+| | Come | Cosa serve | Limiti |
+| --- | --- | --- | --- |
+| **Vinted** | Legge le pagine pubbliche dei risultati | Niente | Al massimo 1.000 letture al giorno; la descrizione si legge aprendo l'annuncio (150 al giorno) |
+| **eBay** | Legge le pagine pubbliche dei risultati, come Vinted; con le chiavi facoltative usa l'interfaccia ufficiale | Niente | Al massimo 1.000 letture al giorno; niente statistiche né esportazioni sugli annunci di eBay |
+| **Subito** | Avvisi email della ricerca salvata, inoltrati | Gmail collegato in Gestione | Quello che Subito mette nell'email |
+| **Wallapop** | Solo link: prepara la ricerca, la apri tu | Niente | Scoutly non legge Wallapop |
+
+In **Impostazioni > Marketplace** vedi lo stato di ognuno e quando ha guardato l'ultima volta. Se uno si ferma, gli altri vanno avanti.
 
 ## Provarlo sul tuo computer
 
@@ -48,6 +60,16 @@ Dopo aver collegato il bot scrivigli come a una persona:
 
 In un gruppo le ricerche le crea chi ha collegato il bot, con `/nuova Terrorscape max 60`. Gli altri leggono gli avvisi.
 
+## eBay con le chiavi (facoltativo)
+
+eBay funziona già senza niente. Le chiavi servono solo se preferisci l'interfaccia ufficiale: serve un account gratuito su [developer.ebay.com](https://developer.ebay.com). In **Impostazioni > Gestione > eBay**:
+
+1. genera il codice di verifica e salvalo;
+2. sul portale di eBay, in «Alerts & Notifications», incolla l'indirizzo che vedi (`…/api/ebay/notifiche`) e il codice: eBay lo prova e Scoutly risponde da solo;
+3. copia App ID e Cert ID **di produzione** e premi «Prova e salva le chiavi».
+
+Sul server puoi anche usare le variabili `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` ed `EBAY_TOKEN_VERIFICA`. Dettagli in [docs/RELEASE.md](docs/RELEASE.md).
+
 ## Collegare Subito
 
 In **Impostazioni > Marketplace** trovi il tuo indirizzo personale e quattro passi: salvi la ricerca su Subito, fai un filtro in Gmail che inoltra quegli avvisi, confermi il codice che compare nella pagina.
@@ -61,6 +83,9 @@ La forma delle email di Subito non è ancora stata vista dal vero: se compare «
 | «Vinted è in pausa, riprende domani» | Vinted ha rifiutato una lettura | Niente: Scoutly si ferma e riparte il mattino dopo. Dopo tre stop in sette giorni riparte solo a mano |
 | «Riparte solo a mano» | Tre stop in sette giorni | Apri Vinted dallo stesso collegamento. Se si vede, **Gestione > Riprendi adesso** |
 | «Non sta guardando» | Il lavoro in sottofondo è fermo | A casa: chiudi e riapri Scoutly. Sul server: `./deploy/scoutly.sh stato` |
+| eBay fermo fino a domani | eBay ha rifiutato le letture (403, 429 o verifica) | Niente: riprende da solo. Non insistere: se succede ogni giorno, da quel server eBay non si legge |
+| eBay «Accesso da rifare» | Con le chiavi: eBay non le accetta | **Gestione > eBay**: controlla che siano di produzione, poi «Riprendi adesso» |
+| Gmail «solo lettura» | Il server non può spedire email (su Railway i piani gratuiti bloccano SMTP) | Subito funziona lo stesso; per gli avvisi usa Telegram o il browser |
 | «Qualcuno potrebbe essermi sfuggito» | Escono più annunci di quanti ne stanno in una pagina | Guarda più spesso o rendi la ricerca più precisa |
 | Su Brave le notifiche non partono | Brave tiene spento il servizio di Google per i messaggi push | Impostazioni di Brave, Privacy e sicurezza: accendilo e riprova |
 | Su iPhone non ci sono le notifiche | Servono dall'icona, non da Safari | Condividi > Aggiungi alla schermata Home, poi apri da lì |
@@ -70,7 +95,8 @@ Per segnalare un problema premi **Copia il report** in fondo alla pagina: contie
 ## Cosa sapere prima
 
 - Le condizioni d'uso di Vinted vietano i programmi esterni senza permesso. Scoutly legge piano (30 secondi tra una pagina e l'altra, al massimo 1.000 al giorno in tutto), si presenta con il suo nome e si ferma al primo rifiuto, ma il rischio resta. Dettagli in [docs/SITE_NOTES.md](docs/SITE_NOTES.md).
-- Un annuncio può sfuggire, essere già venduto o descritto male. I prezzi sono quelli chiesti, non quelli di vendita.
+- Un annuncio può sfuggire, essere già venduto o descritto male. I prezzi sono quelli chiesti, non quelli di vendita. «Venduto» compare solo quando il marketplace lo dice.
+- eBay: il suo robots.txt chiude ai programmi la pagina dei risultati e le sue condizioni vietano l'accesso automatico. Scoutly la legge lo stesso, con calma e fermandosi a ogni rifiuto: è una scelta di chi gestisce Scoutly. Con le chiavi ufficiali vale invece la licenza (dati per 6 ore). In ogni caso gli annunci di eBay restano fuori da Analytics e dai file esportati.
 - Nessun limite di ricerche o di indirizzi. Se tutte insieme chiedono più di 950 letture al giorno, le più fitte rallentano: lo dice la pagina Orari.
 - Guardare spesso aumenta il rischio che Vinted rifiuti. Sotto i 15 minuti la pagina te lo ricorda.
 
@@ -83,6 +109,7 @@ npm run avvia        # server e lavoro in sottofondo
 npm test             # controlli, lint, tipi, unità, integrazione
 npm run test:e2e     # prove nel browser (serve Chromium)
 npm run prova:vinted -- terrorscape max 60   # una lettura vera, una sola
+npm run prova:ebay -- terrorscape max 60     # lo stesso per eBay, senza chiavi
 npm run pacchetto    # dist/Scoutly_GitHub.zip
 ```
 

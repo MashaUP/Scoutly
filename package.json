@@ -1,6 +1,6 @@
 {
   "name": "scoutly",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Scoutly: cerca una volta sola, controlla lui. Ricerche passive sui marketplace dell'usato con avvisi.",
   "type": "module",
@@ -20,6 +20,7 @@
     "test": "npm run check && npm run lint && npm run tipi && npm run unita && npm run integrazione",
     "test:e2e": "node --test --test-concurrency=1 --test-reporter=spec \"test/e2e/**/*.test.ts\"",
     "prova:vinted": "node scripts/prova-vinted.ts",
+    "prova:ebay": "node scripts/prova-ebay.ts",
     "pacchetto": "node scripts/pacchetto.mjs"
   },
   "dependencies": {

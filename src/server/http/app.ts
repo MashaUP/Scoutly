@@ -20,7 +20,7 @@ const TIPI: Record<string, string> = {
   '.webmanifest': 'application/manifest+json; charset=utf-8', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
 };
 
-const CSP = ['default-src \'self\'', 'script-src \'self\'', 'style-src \'self\'', 'img-src \'self\' data: https://*.vinted.net', 'font-src \'self\'', 'connect-src \'self\'', 'worker-src \'self\'', 'manifest-src \'self\'', 'frame-ancestors \'none\'', 'base-uri \'none\'', 'form-action \'self\'', 'object-src \'none\''].join('; ');
+const CSP = ['default-src \'self\'', 'script-src \'self\'', 'style-src \'self\'', 'img-src \'self\' data: https://*.vinted.net https://*.ebayimg.com', 'font-src \'self\'', 'connect-src \'self\'', 'worker-src \'self\'', 'manifest-src \'self\'', 'frame-ancestors \'none\'', 'base-uri \'none\'', 'form-action \'self\'', 'object-src \'none\''].join('; ');
 
 /** Secchiello di richieste per persona o indirizzo: ferma le raffiche, non l'uso normale. */
 function limite(massimo: number, finestraMs: number): (chiave: string) => boolean {
@@ -61,8 +61,10 @@ export function creaApp(ctx: Contesto): Hono {
   app.use('/api/*', async (c, avanti) => {
     const chi = (c.req.header('x-forwarded-for') ?? '').split(',').pop()!.trim() || 'locale';
     const scrive = !['GET', 'HEAD'].includes(c.req.method);
-    // Le modifiche si accettano solo dalle pagine di Scoutly.
-    if (scrive && c.req.header('origin') !== origine && !(casa && c.req.header('origin') === origine.replace('localhost', '127.0.0.1'))) return c.json({ errore: 'Richiesta da un altro sito.' }, 403);
+    // Le modifiche si accettano solo dalle pagine di Scoutly. Eccezione: la notifica di eBay sulla cancellazione degli account,
+    // che arriva dai server di eBay e non cambia niente (Scoutly non conserva dati degli utenti di eBay).
+    const daEbay = c.req.method === 'POST' && c.req.path === '/api/ebay/notifiche';
+    if (scrive && !daEbay && c.req.header('origin') !== origine && !(casa && c.req.header('origin') === origine.replace('localhost', '127.0.0.1'))) return c.json({ errore: 'Richiesta da un altro sito.' }, 403);
     if (!(scrive ? scritture : letture)(chi)) return c.json({ errore: 'Troppe richieste insieme: aspetta un minuto.' }, 429);
     return avanti();
   });

@@ -18,7 +18,14 @@ export type Contesto = {
   scordaServizi: () => void;
 };
 
-export type Servizi = { telegram: string | null; gmail: { indirizzo: string; password: string } | null };
+export type Servizi = {
+  telegram: string | null;
+  gmail: { indirizzo: string; password: string } | null;
+  /** Gmail che riceve ma non può spedire (per esempio su Railway gratuito, dove l'invio è chiuso). */
+  gmailSoloLettura: boolean;
+  ebay: { id: string; segreto: string } | null;
+  ebayVerifica: string | null;
+};
 
 export async function creaContesto(cfg: Config, versione: string, opzioni: { db?: Db; ora?: () => Date } = {}): Promise<Contesto> {
   let db = opzioni.db;
@@ -43,7 +50,14 @@ export async function creaContesto(cfg: Config, versione: string, opzioni: { db?
       const telegram = cfg.telegram.token ?? (await leggiImpostazione(ctx, 'telegram_token'));
       const indirizzo = cfg.gmail.indirizzo ?? (await leggiImpostazione(ctx, 'gmail_indirizzo'));
       const password = cfg.gmail.password ?? (await leggiImpostazione(ctx, 'gmail_password'));
-      const valore: Servizi = { telegram, gmail: indirizzo && password ? { indirizzo, password } : null };
+      const ebayId = cfg.ebay.id ?? (await leggiImpostazione(ctx, 'ebay_id'));
+      const ebaySegreto = cfg.ebay.segreto ?? (await leggiImpostazione(ctx, 'ebay_segreto'));
+      const valore: Servizi = {
+        telegram, gmail: indirizzo && password ? { indirizzo, password } : null,
+        gmailSoloLettura: cfg.gmail.indirizzo ? cfg.gmail.soloLettura : (await leggiImpostazione(ctx, 'gmail_solo_lettura')) === 'si',
+        ebay: ebayId && ebaySegreto ? { id: ebayId, segreto: ebaySegreto } : null,
+        ebayVerifica: cfg.ebay.tokenVerifica ?? (await leggiImpostazione(ctx, 'ebay_verifica')),
+      };
       memoria = { quando: Date.now(), valore };
       return valore;
     },

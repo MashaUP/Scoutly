@@ -1,13 +1,32 @@
 // Vinted finto. Le pagine hanno la forma misurata su vinted.it il 15/12/2026 (docs/SITE_NOTES.md):
 // 96 carte nell'HTML e gli stessi dati in un solo `self.__next_f.push([1,"…"])`. I titoli sono inventati.
 // DEDOTTO, non visto sul vero: la pagina di verifica (CAPTCHA) e le risposte 403 e 429.
+// Pagina di un annuncio: forma misurata il 18/12/2026 (JSON-LD «Product» e `is_closed`, `is_reserved`, `is_hidden` nel flusso).
+// DEDOTTO, non visto: annuncio venduto (`is_closed` vero, availability «SoldOut») e cancellato (404).
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 export type AnnuncioFinto = { id: number; titolo: string; prezzo: number; marca?: string; taglia?: string; condizione?: string; categoria?: number; promosso?: boolean; foto?: string;
   /** Vinted lo mostra anche se il titolo non contiene le parole cercate: errori di scrittura, annunci «simili». */
-  simile?: boolean };
+  simile?: boolean;
+  /** Per la pagina dell'annuncio. */
+  descrizione?: string; venduto?: boolean; riservato?: boolean; cancellato?: boolean };
+
+/** La pagina di un annuncio: il blocco JSON-LD e, nel flusso, gli stati dell'annuncio seguiti da quelli di un annuncio simile (che non devono contare). */
+export function paginaAnnuncioFinta(a: AnnuncioFinto): string {
+  const prodotto = {
+    '@context': 'https://schema.org', '@type': 'Product', name: a.titolo, description: a.descrizione ?? '', image: FOTO, brand: { '@type': 'Brand', name: a.marca ?? 'Senza marca' },
+    offers: { '@type': 'Offer', availability: a.venduto ? 'https://schema.org/SoldOut' : 'https://schema.org/InStock', itemCondition: 'https://schema.org/UsedCondition', price: a.prezzo, priceCurrency: 'EUR', url: `https://www.vinted.it/items/${a.id}-${fetta(a.titolo)}` },
+    category: 'Giochi da tavolo', color: 'Nero',
+  };
+  const flusso = JSON.stringify(`5:["$","x",null,{"item":{"id":${a.id},"title":${JSON.stringify(a.titolo)},"is_closed":${a.venduto === true},"can_buy":${!a.venduto},"is_reserved":${a.riservato === true},"is_hidden":false,"seller_id":999},`
+    + `"similar":[{"id":${a.id + 1},"is_closed":true,"is_reserved":true,"is_hidden":true}]}]`);
+  return `<!DOCTYPE html><html lang="it"><head><title>${html(a.titolo)} | Vinted</title><meta name="description" content="${html(`${a.titolo} - ${a.descrizione ?? ''}`)}">`
+    + `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [] })}</script>`
+    + `<script type="application/ld+json">${JSON.stringify(prodotto)}</script></head><body><main>${html(a.titolo)}</main>`
+    + `<script>self.__next_f.push([1,${flusso}])</script></body></html>`;
+}
 
 const html = (t: string): string => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const virgola = (p: number): string => `${p.toFixed(2).replace('.', ',')} €`;
@@ -118,6 +137,7 @@ export class VintedFinto {
     return new Promise((r) => void this.#server.close(() => r()));
   }
   get letture(): typeof this.richieste { return this.richieste.filter((r) => r.percorso === '/catalog'); }
+  get pagineAnnunci(): typeof this.richieste { return this.richieste.filter((r) => r.percorso.startsWith('/items/')); }
 
   cerca(p: URLSearchParams): AnnuncioFinto[] {
     const testo = (p.get('search_text') ?? '').toLowerCase();
@@ -138,7 +158,12 @@ export class VintedFinto {
     this.richieste.push({ quando: Date.now(), metodo: q.method!, percorso: u.pathname, parametri: u.searchParams, agente: q.headers['user-agent'] ?? '', biscotti: q.headers.cookie });
     const manda = (stato: number, corpo: string, altre: Record<string, string> = {}): void => void s.writeHead(stato, { 'content-type': 'text/html; charset=utf-8', server: 'cloudflare', ...altre }).end(corpo);
     if (u.pathname === '/robots.txt') return manda(200, this.robots, { 'content-type': 'text/plain' });
-    if (u.pathname !== '/catalog') return manda(404, 'no');
+    const annuncio = u.pathname.match(/^\/items\/(\d+)/);
+    if (annuncio && this.comportamento === 'normale') {
+      const a = this.annunci.find((x) => x.id === Number(annuncio[1]));
+      return !a || a.cancellato ? manda(404, '<html><title>Pagina non trovata</title></html>') : manda(200, paginaAnnuncioFinta(a));
+    }
+    if (u.pathname !== '/catalog' && !annuncio) return manda(404, 'no');
     switch (this.comportamento) {
       case '403': return manda(403, '<html><title>Forbidden</title></html>');
       case '429': return manda(429, 'Too many requests', { 'retry-after': '3600' });

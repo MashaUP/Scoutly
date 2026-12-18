@@ -1,14 +1,21 @@
 // I testi degli avvisi: Telegram, email, browser. Dicono cosa, quanto, dove e perché.
 
 import { euro } from '../../condiviso/prezzi.ts';
-import { NOME_FONTE, type Fonte, type Motivo } from '../../condiviso/tipi.ts';
+import { NOME_FONTE, NOME_PRIORITA, type Fonte, type Motivo, type Priorita } from '../../condiviso/tipi.ts';
 import type { Pulsante } from './telegram.ts';
 
 export type Voce = {
   riscontro: string | null; fonte: Fonte; titolo: string; url: string; prezzo: number | null; prezzoTotale: number | null; prezzoPrima: number | null; valuta: string;
   marca: string | null; taglia: string | null; condizione: string | null; foto: string | null; tipo: 'nuovo' | 'ribasso';
   ricerche: string[]; motivi: Motivo[]; etichette: string[];
+  /** Alta: corrisponde in pieno; media: in parte; bassa: da controllare. Si dice sempre, così si capisce perché è arrivato. */
+  priorita?: Priorita | null;
 };
+
+const SEGNO: Record<Priorita, string> = { alta: '🟢', media: '🟡', bassa: '⚪' };
+export const priorita = (v: Voce): string => (v.priorita ? `${SEGNO[v.priorita]} ${NOME_PRIORITA[v.priorita]}` : '');
+/** Il prezzo con le spese: su Vinted la protezione acquisti, su eBay la spedizione. */
+const conSpese = (v: Voce): string => (v.fonte === 'ebay' ? 'con la spedizione' : 'con la protezione acquisti');
 
 export const h = (t: string): string => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const taglia = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
@@ -16,7 +23,7 @@ const taglia = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n
 export function prezzoDi(v: Voce): string {
   const p = euro(v.prezzo, v.valuta);
   const prima = v.tipo === 'ribasso' && v.prezzoPrima ? `, prima ${euro(v.prezzoPrima, v.valuta)}` : '';
-  return v.prezzoTotale && v.prezzoTotale !== v.prezzo ? `${p}${prima} (${euro(v.prezzoTotale, v.valuta)} con la protezione acquisti)` : `${p}${prima}`;
+  return v.prezzoTotale && v.prezzoTotale !== v.prezzo ? `${p}${prima} (${euro(v.prezzoTotale, v.valuta)} ${conSpese(v)})` : `${p}${prima}`;
 }
 const dettagli = (v: Voce): string => [v.marca, v.taglia && `taglia ${v.taglia}`, v.condizione?.toLowerCase()].filter(Boolean).join(', ');
 const perche = (v: Voce): string => (v.motivi.find((m) => m.tipo === 'dubbio') ?? v.motivi.find((m) => m.tipo === 'ok'))?.testo ?? '';
@@ -27,6 +34,7 @@ export function telegramSingolo(v: Voce): { html: string; pulsanti: Pulsante[][]
     `${v.tipo === 'ribasso' ? '📉 ' : ''}<b>${h(prezzoDi(v))}</b>`,
     h(dettagli(v)),
     '',
+    h(priorita(v)),
     h(`Ricerca: ${v.ricerche.join(', ')}`),
     h(perche(v)),
   ];
@@ -65,14 +73,14 @@ export function emailAvvisi(voci: Voce[], l: LinkEmail): { oggetto: string; test
 <td width="96" valign="top" style="padding:16px 16px 16px 0">${v.foto ? `<a href="${h(v.url)}"><img src="${h(v.foto)}" width="96" height="128" alt="" style="display:block;border-radius:10px;object-fit:cover;background:#f1effc"></a>` : ''}</td>
 <td valign="top" style="padding:16px 0;font-size:15px;line-height:1.45">
 <a href="${h(v.url)}" style="color:#070a2e;font-weight:600;text-decoration:none">${h(taglia(v.titolo, 140))}</a><br>
-<strong style="font-size:18px">${h(euro(v.prezzo, v.valuta))}</strong>${v.tipo === 'ribasso' && v.prezzoPrima ? ` <span style="color:#5d5f86">prima ${h(euro(v.prezzoPrima, v.valuta))}</span>` : ''}${v.prezzoTotale && v.prezzoTotale !== v.prezzo ? `<br><span style="color:#5d5f86;font-size:13px">${h(euro(v.prezzoTotale, v.valuta))} con la protezione acquisti</span>` : ''}
+<strong style="font-size:18px">${h(euro(v.prezzo, v.valuta))}</strong>${v.tipo === 'ribasso' && v.prezzoPrima ? ` <span style="color:#5d5f86">prima ${h(euro(v.prezzoPrima, v.valuta))}</span>` : ''}${v.prezzoTotale && v.prezzoTotale !== v.prezzo ? `<br><span style="color:#5d5f86;font-size:13px">${h(euro(v.prezzoTotale, v.valuta))} ${conSpese(v)}</span>` : ''}
 ${dettagli(v) ? `<br><span style="color:#5d5f86">${h(dettagli(v))}</span>` : ''}
-<br><span style="color:#5d5f86;font-size:13px">${h(v.ricerche.join(', '))}. ${h(perche(v))}</span><br>
+<br><span style="color:#5d5f86;font-size:13px">${priorita(v) ? `${h(priorita(v))}. ` : ''}${h(v.ricerche.join(', '))}. ${h(perche(v))}</span><br>
 <a href="${h(v.url)}" style="display:inline-block;margin-top:8px;padding:8px 14px;background:${VIOLA};color:#ffffff;border-radius:8px;text-decoration:none;font-weight:600">Apri su ${NOME_FONTE[v.fonte]}</a>
 ${v.riscontro ? `&nbsp; <a href="${h(l.nonCentra(v.riscontro))}" style="color:${VIOLA};font-size:14px">Non c'entra</a>` : ''}</td></tr></table>`).join('');
   const piede = l.disiscrivi ? `Ricevi questa email perché qualcuno ha aggiunto questo indirizzo a una sua ricerca su Scoutly e tu l'hai confermato. <a href="${h(l.disiscrivi)}" style="color:${VIOLA}">Non mandarmi più email</a>.` : 'Ricevi questa email da Scoutly, che gira sul computer di chi ti ha aggiunto. Per non riceverne più, chiedi a quella persona di togliere il tuo indirizzo.';
   const testo = [voci.length === 1 ? 'Un annuncio nuovo' : `${voci.length} annunci nuovi`, '',
-    ...voci.flatMap((v) => [v.titolo, prezzoDi(v), dettagli(v), `Ricerca: ${v.ricerche.join(', ')}. ${perche(v)}`, v.url, '']), l.disiscrivi ? `Per non ricevere più email: ${l.disiscrivi}` : ''].filter((r, i, t) => r !== '' || t[i - 1] !== '').join('\n');
+    ...voci.flatMap((v) => [v.titolo, prezzoDi(v), dettagli(v), priorita(v), `Ricerca: ${v.ricerche.join(', ')}. ${perche(v)}`, v.url, '']), l.disiscrivi ? `Per non ricevere più email: ${l.disiscrivi}` : ''].filter((r, i, t) => r !== '' || t[i - 1] !== '').join('\n');
   return { oggetto, testo, html: cornice(`<p style="margin:0 0 12px;font-size:17px">${voci.length === 1 ? 'È uscito un annuncio che cercavi.' : `Sono usciti ${voci.length} annunci che cercavi.`}</p>${blocchi}`, piede) };
 }
 

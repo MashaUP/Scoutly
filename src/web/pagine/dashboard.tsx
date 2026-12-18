@@ -1,8 +1,9 @@
-import { ArrowRight, Bell, ChartColumn, Check, Heart, Plus, Search, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Bell, ChartColumn, Check, Heart, Search, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { euro } from '../../condiviso/prezzi.ts';
 import { NOME_FONTE, type Spec } from '../../condiviso/tipi.ts';
 import { Foto } from '../componenti/annuncio.tsx';
+import { MarchioMercato, StatoMercatoEtichetta } from '../componenti/mercati.tsx';
 import { Attesa, Bottone, Guasto, Interruttore, useAzione } from '../componenti/base.tsx';
 import { Andamento, TabellaGiorni } from '../componenti/grafici.tsx';
 import { Onda } from '../componenti/onda.tsx';
@@ -19,7 +20,8 @@ const STATI: Record<string, { nome: string; tono: string }> = {
 
 export function statoDi(m: Marketplace): { nome: string; tono: string; testo: string } {
   const s = m.accesa ? STATI[m.stato] ?? STATI.spenta! : STATI.spenta!;
-  const testo = !m.accesa ? 'Spento da te' : m.stato === 'da_collegare' ? 'Inoltra gli avvisi email di Subito' : m.stato === 'non_pronta' ? 'Serve la posta di Scoutly' : m.finoA ? `Riprende ${tra(m.finoA)}` : m.motivo ?? (m.ultima ? `Ultimo sguardo ${fa(m.ultima)}` : m.nota);
+  const testo = !m.accesa ? 'Spento da te' : m.id === 'wallapop' ? m.nota
+    : m.stato === 'da_collegare' ? 'Inoltra gli avvisi email di Subito' : m.stato === 'non_pronta' ? 'Serve la posta di Scoutly' : m.finoA ? `Riprende ${tra(m.finoA)}` : m.motivo ?? (m.ultima ? `Ultimo controllo ${fa(m.ultima)}` : m.nota);
   return { ...s, testo };
 }
 
@@ -28,9 +30,9 @@ export function RigaMarketplace({ m, lungo = false }: { m: Marketplace; lungo?: 
   const s = statoDi(m);
   return (
     <li className="market">
-      <span className="market-tessera" aria-hidden="true">{m.nome[0]}</span>
-      <span className="market-testi"><strong>{m.nome}</strong><small>{lungo && m.motivo ? `${s.testo}. ${m.motivo}` : s.testo}</small></span>
-      <span className={`bollo bollo-${s.tono}`}>{s.nome}</span>
+      <MarchioMercato fonte={m.id} />
+      <span className="market-testi"><small>{s.testo}{lungo && m.motivo && !s.testo.includes(m.motivo) ? `. ${m.motivo}` : ''}{lungo && m.tetto !== null && m.oggi !== null ? ` · ${m.oggi.toLocaleString('it-IT')} di ${m.tetto.toLocaleString('it-IT')} richieste oggi` : ''}{lungo && m.dettagliFermi ? ` · ${m.dettagliFermi}` : ''}</small></span>
+      <StatoMercatoEtichetta stato={m.statoMercato} />
       <Interruttore nome={`Usa ${m.nome}`} acceso={m.accesa} disabled={occupato !== null} cambia={(accesa) => void fai('m', async () => { await api(`/marketplace/${m.id}`, 'PUT', { accesa }); aggiorna('/marketplace', '/dashboard', '/ricerche'); }, accesa ? `${m.nome} riacceso` : `${m.nome} spento: le ricerche restano`)} />
     </li>
   );
@@ -73,7 +75,6 @@ export function Dashboard({ io, nuova }: { io: Io; nuova: (p?: Partial<Spec>) =>
     <section className="riquadro" aria-labelledby="marketplace">
       <header><h2 id="marketplace">Marketplace</h2><Vai a="/impostazioni#marketplace" className="collegamento">Gestisci<ArrowRight size={16} aria-hidden="true" /></Vai></header>
       <ul className="lista-market">{d.marketplace.map((m) => <RigaMarketplace key={m.id} m={m} />)}</ul>
-      <p className="tenue market-altri"><span className="market-tessera" aria-hidden="true"><Plus size={18} /></span>eBay arriva in una prossima versione</p>
     </section>
   );
   const questa = (q: number): ReactNode => (q ? <em className="su">+{q} questa settimana</em> : 'nessuno questa settimana');
@@ -96,6 +97,14 @@ export function Dashboard({ io, nuova }: { io: Io; nuova: (p?: Partial<Spec>) =>
         <Numero a="/alert" icona={ChartColumn} tono="azzurro" nome="Prodotti trovati" n={n.trovati} sotto={questa(n.trovatiSettimana)} />
         <Numero a="/preferiti" icona={Heart} tono="ambra" nome="Preferiti" n={n.preferiti} sotto={questa(n.preferitiSettimana)} />
       </div>
+      <p className="stato-sistema tenue">
+        <span>Marketplace attivi: <strong>{n.mercatiAttivi}</strong> di {d.marketplace.length}</span>
+        <span>Ignorati: <Vai a="/alert?vista=ignorati">{n.ignorati}</Vai></span>
+        <span>Acquistati: <Vai a="/alert?vista=acquistati">{n.acquistati}</Vai></span>
+        <span className={n.erroriOggi ? 'testo-male' : ''}>Letture non riuscite nelle ultime 24 ore: {n.erroriOggi}</span>
+        <span className={d.lavoroVivo ? '' : 'testo-male'}>Sistema: {d.lavoroVivo ? 'al lavoro' : 'fermo'}</span>
+        {d.pausaAvvisi && <span className="testo-male">Avvisi in pausa fino {tra(d.pausaAvvisi)}</span>}
+      </p>
       <div className="griglia-due"><div className="pila">
         <section className="riquadro" aria-labelledby="andamento">
           <header><h2 id="andamento">Annunci trovati</h2><select aria-label="Periodo" value={giorni} onChange={(e) => imposta(Number(e.target.value))}><option value={7}>Ultimi 7 giorni</option><option value={30}>Ultimi 30 giorni</option></select></header>

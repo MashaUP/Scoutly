@@ -1,10 +1,10 @@
 // La consegna. Ogni avviso parte una volta; se il canale non conferma si riprova tre volte in mezz'ora, poi resta in evidenza nell'app.
 // «Troppi messaggi» di Telegram non è un guasto: si aspetta quanto chiede e non conta come tentativo.
 
-import type { Motivo, TipoCanale } from '../../condiviso/tipi.ts';
+import { priorita, type Esito, type Motivo, type TipoCanale } from '../../condiviso/tipi.ts';
 import { annota, type Contesto } from '../contesto.ts';
 import { scrivi, testoErrore } from '../registro.ts';
-import { rifiutoDefinitivo, spedisci } from './email.ts';
+import { InvioChiuso, rifiutoDefinitivo, spedisci } from './email.ts';
 import { emailAvvisi, prezzoDi, telegramRiepilogo, telegramSingolo, type Voce } from './modelli.ts';
 import { iscrizioneFinita, notifica, type Iscrizione } from './push.ts';
 import { ErroreTelegram, manda, taceFino, telegram } from './telegram.ts';
@@ -21,11 +21,13 @@ type Canale = { id: string; utente_id: string; tipo: TipoCanale; indirizzo: stri
 type RigaAvviso = {
   id: string; annuncio_id: string; tipo: 'nuovo' | 'ribasso'; tentativi: number; creato_il: Date; fonte: Voce['fonte']; titolo: string; url: string; prezzo: number | null; prezzo_totale: number | null; prezzo_prima: number | null;
   valuta: string; marca: string | null; taglia: string | null; condizione: string | null; foto: string | null; svuotato: boolean; riscontro: string | null; motivi: Motivo[] | null; etichette: string[] | null; titoli: string[] | null;
+  punti: number | null; esito: Esito | null;
 };
 
 const aVoce = (r: RigaAvviso): Voce => ({
   riscontro: r.riscontro, fonte: r.fonte, titolo: r.titolo, url: r.url, prezzo: r.prezzo, prezzoTotale: r.prezzo_totale, prezzoPrima: r.prezzo_prima, valuta: r.valuta,
   marca: r.marca, taglia: r.taglia, condizione: r.condizione, foto: r.foto, tipo: r.tipo, ricerche: r.titoli ?? [], motivi: r.motivi ?? [], etichette: r.etichette ?? [],
+  priorita: r.esito && r.punti !== null ? priorita({ esito: r.esito, punti: r.punti }) : null,
 });
 
 export const linkNonCentra = (ctx: Contesto, riscontro: string): string => `${ctx.cfg.url}/a/${ctx.cassaforte.firma({ t: 'r', r: riscontro }, 60)}`;
@@ -70,9 +72,9 @@ async function consegnaCanale(ctx: Contesto, c: Canale, stop?: AbortSignal): Pro
   }
   const righe = await ctx.db.q<RigaAvviso>(`with presi as (update avvisi set stato = 'in_invio', prossimo_il = $2 where id in (select id from avvisi where canale_id = $1 and stato = 'in_attesa' and prossimo_il <= $2 order by creato_il, ordine limit 60 for update skip locked) returning *)
     select p.id, p.annuncio_id, p.tipo, p.tentativi, p.creato_il, a.fonte, a.titolo, a.url, a.prezzo, a.prezzo_totale, a.prezzo_prima, a.valuta, a.marca, a.taglia, a.condizione, a.foto, a.svuotato,
-      r.id as riscontro, r.motivi, r.etichette, (select array_agg(s.titolo order by s.titolo) from ricerche s where s.id = any(p.ricerche)) as titoli
+      r.id as riscontro, r.motivi, r.etichette, r.punti, r.esito, (select array_agg(s.titolo order by s.titolo) from ricerche s where s.id = any(p.ricerche)) as titoli
     from presi p join annunci a on a.id = p.annuncio_id
-    left join lateral (select x.id, x.motivi, x.etichette from riscontri x where x.annuncio_id = p.annuncio_id and x.ricerca_id = any(p.ricerche) order by x.punti desc limit 1) r on true
+    left join lateral (select x.id, x.motivi, x.etichette, x.punti, x.esito from riscontri x where x.annuncio_id = p.annuncio_id and x.ricerca_id = any(p.ricerche) order by x.punti desc limit 1) r on true
     order by p.creato_il, p.ordine`, [c.id, ora]);
   const vive = righe.filter((r) => !r.svuotato && r.titoli?.length);
   const morte = righe.filter((r) => !vive.includes(r));
@@ -149,6 +151,11 @@ async function fallito(ctx: Contesto, c: Canale, righe: RigaAvviso[], e: unknown
     // Il gruppo è diventato un supergruppo: cambia numero, non persone.
     await ctx.db.q('update canali set indirizzo = $2 where id = $1', [c.id, e.nuovaChat]);
     await ctx.db.q(`update avvisi set stato = 'in_attesa', prossimo_il = $2 where id = any($1::uuid[])`, [ids, ora]);
+    return;
+  }
+  if (e instanceof InvioChiuso) {
+    // Non è la casella di chi riceve: è il server che non spedisce. Riprovare non serve, e il canale resta com'è.
+    await ctx.db.q(`update avvisi set stato = 'fallito', errore = $2 where id = any($1::uuid[])`, [ids, messaggio]);
     return;
   }
   const guasto = (e instanceof ErroreTelegram && e.definitivo) ? 'Telegram non permette più di scriverti: ricollegalo.'

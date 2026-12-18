@@ -86,10 +86,13 @@ export function distanza(a: string, b: string, massimo: number): number {
   return riga[b.length]!;
 }
 
+/** Quanto essere larghi nel confronto. Di serie tutto acceso, come fino alla 0.2.0. */
+export type Larghezza = { radici?: boolean; simili?: boolean };
+
 /** Uguali, stessa radice, oppure un errore di battitura (solo su parole lunghe e senza numeri). */
-export function confrontaParola(cercata: string, trovata: string): 'uguale' | 'simile' | null {
-  if (cercata === trovata || radice(cercata) === radice(trovata)) return 'uguale';
-  if (/\d/.test(cercata) || /\d/.test(trovata)) return null;
+export function confrontaParola(cercata: string, trovata: string, l: Larghezza = {}): 'uguale' | 'simile' | null {
+  if (cercata === trovata || (l.radici !== false && radice(cercata) === radice(trovata))) return 'uguale';
+  if (l.simili === false || /\d/.test(cercata) || /\d/.test(trovata)) return null;
   const lunga = Math.min(cercata.length, trovata.length);
   if (lunga < 6) return null;
   const massimo = lunga >= 10 ? 2 : 1;
@@ -113,17 +116,42 @@ export function trovaFrase(titolo: string[], frase: string[]): { da: number; a: 
   return null;
 }
 
-/** Come `trovaFrase`, ma accetta singolare e plurale parola per parola. */
-export function contieneEspressione(titolo: string[], espressione: string): { da: number; a: number } | null {
+/** Come `trovaFrase`, ma accetta singolare e plurale parola per parola (se `radici` non è spento). */
+export function contieneEspressione(titolo: string[], espressione: string, l: Larghezza = {}): { da: number; a: number } | null {
+  return tutteLeVolte(titolo, espressione, l)[0] ?? null;
+}
+
+/** Ogni punto in cui compare `espressione`, da sinistra. */
+export function tutteLeVolte(testo: string[], espressione: string, l: Larghezza = {}): { da: number; a: number }[] {
   const cercate = parole(espressione);
-  const esatta = trovaFrase(titolo, cercate);
-  if (esatta) return esatta;
-  if (!cercate.length) return null;
+  if (!cercate.length) return [];
+  const fuori: { da: number; a: number }[] = [];
+  const unita = cercate.join('');
   const radici = cercate.map(radice);
-  for (let i = 0; i + radici.length <= titolo.length; i++) {
-    if (radici.every((r, k) => radice(titolo[i + k]!) === r)) return { da: i, a: i + radici.length - 1 };
+  for (let i = 0; i < testo.length; i++) {
+    let trovata: { da: number; a: number } | null = null;
+    let insieme = '';
+    for (let j = i; j < testo.length && insieme.length < unita.length; j++) {
+      insieme += testo[j];
+      if (insieme === unita) { trovata = { da: i, a: j }; break; }
+    }
+    if (!trovata && l.radici !== false && i + radici.length <= testo.length && radici.every((r, k) => radice(testo[i + k]!) === r)) trovata = { da: i, a: i + radici.length - 1 };
+    if (trovata) { fuori.push(trovata); i = trovata.a; }
   }
-  return null;
+  return fuori;
+}
+
+const NEGAZIONI = new Set(['senza', 'non', 'no', 'niente', 'nessun', 'nessuna', 'manca', 'mancano', 'without', 'sin', 'sans', 'ohne', 'not']);
+
+/** «Senza espansioni», «non include la scatola»: la parola c'è, ma per dire che manca. Guarda fino a due parole prima. */
+export function negata(testo: string[], dove: { da: number }): boolean {
+  for (let k = 1; k <= 2; k++) {
+    const p = testo[dove.da - k];
+    if (p === undefined) return false;
+    if (NEGAZIONI.has(p)) return true;
+    if (!ARTICOLI.has(p) && !VUOTE.has(p)) return false;
+  }
+  return false;
 }
 
 /** Divide un campo «parole separate da virgole» in voci pulite e senza doppioni. */

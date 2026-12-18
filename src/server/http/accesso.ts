@@ -10,11 +10,12 @@ import { fusoValido } from '../../condiviso/orari.ts';
 
 export type Utente = {
   id: string; email: string; nome: string; ruolo: 'utente' | 'gestore'; fuso: string; orari: number[]; intervallo: number; silenzio_da: number | null; silenzio_a: number | null; fonti_spente: string[]; indirizzo_subito: string;
+  notifiche_ferme_fino: Date | null; riepilogo_ora: number | null; avvisa_ribassi: boolean;
 };
 export type Variabili = { Variables: { utente: Utente } };
 
 const GIORNI_SESSIONE = 60;
-const CAMPI = 'u.id, u.email, u.nome, u.ruolo, u.fuso, u.orari, u.intervallo, u.silenzio_da, u.silenzio_a, u.fonti_spente, u.indirizzo_subito';
+const CAMPI = 'u.id, u.email, u.nome, u.ruolo, u.fuso, u.orari, u.intervallo, u.silenzio_da, u.silenzio_a, u.fonti_spente, u.indirizzo_subito, u.notifiche_ferme_fino, u.riepilogo_ora, u.avvisa_ribassi';
 
 const sicuro = (ctx: Contesto): boolean => ctx.cfg.url.startsWith('https://');
 const nomeBiscotto = (ctx: Contesto): string => (sicuro(ctx) ? '__Host-scoutly' : 'scoutly');

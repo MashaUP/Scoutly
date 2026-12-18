@@ -7,7 +7,7 @@ export class Errore extends Error {
   constructor(messaggio: string, stato: number) { super(messaggio); this.stato = stato; }
 }
 
-export async function api<T>(percorso: string, metodo: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET', corpo?: unknown, segnale?: AbortSignal): Promise<T> {
+export async function api<T>(percorso: string, metodo: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET', corpo?: unknown, segnale?: AbortSignal): Promise<T> {
   let r: Response;
   try {
     r = await fetch(`/api${percorso}`, { method: metodo, credentials: 'same-origin', ...(corpo === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) }), ...(segnale ? { signal: segnale } : {}) });

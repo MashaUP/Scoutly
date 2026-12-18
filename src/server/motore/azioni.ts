@@ -1,11 +1,12 @@
 // Quello che una persona può fare con un annuncio trovato: salvarlo, o dire «non c'entra» e insegnare una parola.
 
 import { parolePerEscludere } from '../../condiviso/confronto.ts';
+import { aggiornaSpec } from '../../condiviso/spec.ts';
 import { famiglia } from '../../condiviso/lessico.ts';
 import { contieneEspressione, elenco, parole } from '../../condiviso/testo.ts';
 import type { Spec } from '../../condiviso/tipi.ts';
 import type { Contesto } from '../contesto.ts';
-import { ErroreRichiesta } from './ricerche.ts';
+import { annotaModifica, ErroreRichiesta } from './ricerche.ts';
 import { rigiudica } from './valuta.ts';
 
 type Trovato = { id: string; ricerca_id: string; annuncio_id: string; titolo: string; ricerca: string; spec: Spec; non_centra_il: Date | null; salvato_il: Date | null };
@@ -30,7 +31,7 @@ export async function nonCentra(ctx: Contesto, utenteId: string | null, id: stri
   await ctx.db.q('update riscontri set non_centra_il = coalesce(non_centra_il, $2), salvato_il = null, visto_il = coalesce(visto_il, $2) where id = $1', [r.id, ctx.ora()]);
   const altri = await ctx.db.q<{ titolo: string; no: boolean; si: boolean }>(`select a.titolo, r.non_centra_il is not null as no, (r.salvato_il is not null or (r.esito = 'avviso' and r.non_centra_il is null)) as si
     from riscontri r join annunci a on a.id = r.annuncio_id where r.ricerca_id = $1 and not a.svuotato order by r.trovato_il desc limit 300`, [r.ricerca_id]);
-  const proposte = parolePerEscludere(r.spec, r.titolo, altri.filter((x) => x.si).map((x) => x.titolo), altri.filter((x) => x.no).map((x) => x.titolo));
+  const proposte = parolePerEscludere(aggiornaSpec(r.spec), r.titolo, altri.filter((x) => x.si).map((x) => x.titolo), altri.filter((x) => x.no).map((x) => x.titolo));
   return { titolo: r.titolo, ricerca: r.ricerca, proposte: proposte.map((p) => ({ ...p, anche: famiglia(p.parola) })) };
 }
 
@@ -46,10 +47,11 @@ export async function escludiParola(ctx: Contesto, utenteId: string | null, id: 
   if (!pulita) throw new ErroreRichiesta('Scegli una parola.');
   if (!contieneEspressione(parole(r.titolo), pulita)) throw new ErroreRichiesta(`«${pulita}» non è nel titolo di questo annuncio.`);
   return ctx.db.tx(async (t) => {
-    const s = (await t.uno<{ spec: Spec }>('select spec from ricerche where id = $1 for update', [r.ricerca_id]))!.spec;
+    const s = aggiornaSpec((await t.uno<{ spec: unknown }>('select spec from ricerche where id = $1 for update', [r.ricerca_id]))!.spec);
     const escluse = elenco([...s.escluse, pulita]);
     const nuova: Spec = { ...s, escluse };
     await t.q('update ricerche set spec = $2, modificata_il = $3 where id = $1', [r.ricerca_id, JSON.stringify(nuova), ctx.ora()]);
+    await annotaModifica(t, r.ricerca_id, [`Parole escluse: aggiunte «${pulita}» (da «Non c'entra»)`], ctx.ora());
     await t.q('update riscontri set parola_esclusa = $2 where id = $1', [r.id, pulita]);
     const prima = (await t.uno<{ n: number }>(`select count(*)::int as n from riscontri where ricerca_id = $1 and esito <> 'scartato'`, [r.ricerca_id]))!.n;
     await rigiudica(t, r.ricerca_id, nuova);
@@ -58,4 +60,35 @@ export async function escludiParola(ctx: Contesto, utenteId: string | null, id: 
     await t.q(`update avvisi v set stato = 'annullato' where v.stato = 'in_attesa' and v.ricerche = array[$1]::uuid[] and exists (select 1 from riscontri x where x.ricerca_id = $1 and x.annuncio_id = v.annuncio_id and x.esito = 'scartato')`, [r.ricerca_id]);
     return { tolti: prima - dopo, parola: pulita };
   });
+}
+
+/**
+ * Ignora un annuncio: va bene per la ricerca ma non interessa. Sparisce dagli elenchi e non manda altri avvisi (nemmeno i ribassi);
+ * a differenza di «Non c'entra» non insegna niente alla ricerca. Vale per tutte le ricerche della persona in cui compare.
+ */
+export async function ignora(ctx: Contesto, utenteId: string, id: string, si: boolean): Promise<void> {
+  const r = await trovato(ctx, utenteId, id);
+  await ctx.db.tx(async (t) => {
+    await t.q('update riscontri set ignorato_il = $3, visto_il = coalesce(visto_il, $4) where annuncio_id = $1 and utente_id = $2', [r.annuncio_id, utenteId, si ? ctx.ora() : null, ctx.ora()]);
+    if (si) await t.q(`update avvisi set stato = 'annullato' where annuncio_id = $1 and utente_id = $2 and stato = 'in_attesa'`, [r.annuncio_id, utenteId]);
+  });
+}
+
+/** Segna «acquistato»: resta tra i preferiti come ricordo, senza altri avvisi né ricontrolli. */
+export async function acquistato(ctx: Contesto, utenteId: string, id: string, si: boolean): Promise<void> {
+  const r = await trovato(ctx, utenteId, id);
+  await ctx.db.q('update riscontri set acquistato_il = $3, visto_il = coalesce(visto_il, $4) where annuncio_id = $1 and utente_id = $2', [r.annuncio_id, utenteId, si ? ctx.ora() : null, ctx.ora()]);
+}
+
+/** Le etichette di un annuncio, scritte dalla persona. Al massimo 8, di 30 caratteri. */
+export async function etichetta(ctx: Contesto, utenteId: string, id: string, tag: unknown): Promise<string[]> {
+  const r = await trovato(ctx, utenteId, id);
+  const pulite = [...new Set((Array.isArray(tag) ? tag : []).filter((x): x is string => typeof x === 'string').map((x) => x.replace(/\s+/g, ' ').trim().slice(0, 30)).filter(Boolean))].slice(0, 8);
+  await ctx.db.q('update riscontri set tag = $3 where annuncio_id = $1 and utente_id = $2', [r.annuncio_id, utenteId, pulite]);
+  return pulite;
+}
+
+/** Le etichette già usate dalla persona, per proporle. */
+export async function etichetteUsate(ctx: Contesto, utenteId: string): Promise<string[]> {
+  return (await ctx.db.q<{ t: string }>('select distinct unnest(tag) as t from riscontri where utente_id = $1 order by 1 limit 100', [utenteId])).map((x) => x.t);
 }

@@ -5,7 +5,7 @@
 
 import { centesimi } from '../../condiviso/prezzi.ts';
 import { leggiLinkVinted, type RichiestaVinted } from '../../condiviso/vinted-url.ts';
-import type { AnnuncioLetto } from '../../condiviso/tipi.ts';
+import { SITO_FONTE, type AnnuncioLetto, type Disponibilita } from '../../condiviso/tipi.ts';
 import { ErroreFonte } from './errori.ts';
 
 const PAGINA_MASSIMA = 16 * 1024 * 1024;
@@ -25,11 +25,13 @@ export type PaginaVinted = {
 
 // ── Lettura ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-export type Lettore = { agente: string; attesaMs: number; base: string | null; fetch?: typeof fetch };
+/** Chi legge e come si presenta. `nome` serve ai messaggi: lo stesso scaricatore legge Vinted e le pagine di eBay. */
+export type Lettore = { agente: string; attesaMs: number; base: string | null; fetch?: typeof fetch; nome?: string };
 
-/** Una sola GET, senza cookie. I rinvii si seguono solo restando sullo stesso sito. */
-export async function scarica(indirizzo: string, l: Lettore): Promise<{ stato: number; testo: string; intestazioni: Headers }> {
+/** Una sola GET, senza cookie. I rinvii si seguono solo restando sullo stesso sito; `finale` è l'indirizzo dell'ultima risposta. */
+export async function scarica(indirizzo: string, l: Lettore): Promise<{ stato: number; testo: string; intestazioni: Headers; finale: string }> {
   const chiedi = l.fetch ?? fetch;
+  const sito = l.nome ?? 'Vinted';
   let u = new URL(indirizzo);
   const host = u.host;
   const stop = AbortSignal.timeout(l.attesaMs);
@@ -44,28 +46,28 @@ export async function scarica(indirizzo: string, l: Lettore): Promise<{ stato: n
       if (r.status >= 300 && r.status < 400 && verso) {
         await r.body?.cancel();
         const dopo = new URL(verso, u);
-        if (dopo.host !== host || dopo.protocol !== u.protocol) throw new ErroreFonte('contratto', 'Vinted rimanda a un altro sito.', { stato: r.status });
-        if (/^\/(?:member|signup|login|session)/.test(dopo.pathname)) throw new ErroreFonte('blocco', 'Vinted chiede di accedere per vedere i risultati.', { stato: r.status });
+        if (dopo.host !== host || dopo.protocol !== u.protocol) throw new ErroreFonte('contratto', `${sito} rimanda a un altro sito.`, { stato: r.status });
+        if (/^\/(?:member|signup|login|session|signin)/.test(dopo.pathname)) throw new ErroreFonte('blocco', `${sito} chiede di accedere per vedere i risultati.`, { stato: r.status });
         u = dopo;
         continue;
       }
-      return { stato: r.status, testo: await leggiCorpo(r), intestazioni: r.headers };
+      return { stato: r.status, testo: await leggiCorpo(r, sito), intestazioni: r.headers, finale: u.href };
     }
-    throw new ErroreFonte('contratto', 'Troppi rinvii da Vinted.');
+    throw new ErroreFonte('contratto', `Troppi rinvii da ${sito}.`);
   } catch (e) {
     if (e instanceof ErroreFonte) throw e;
-    if (stop.aborted) throw new ErroreFonte('temporaneo', `Vinted non ha risposto entro ${Math.round(l.attesaMs / 1000)} secondi.`);
-    throw new ErroreFonte('temporaneo', 'Vinted non è raggiungibile in questo momento.', { causa: String((e as Error & { cause?: { code?: string } }).cause?.code ?? (e as Error).name) });
+    if (stop.aborted) throw new ErroreFonte('temporaneo', `${sito} non ha risposto entro ${Math.round(l.attesaMs / 1000)} secondi.`);
+    throw new ErroreFonte('temporaneo', `${sito} non è raggiungibile in questo momento.`, { causa: String((e as Error & { cause?: { code?: string } }).cause?.code ?? (e as Error).name) });
   }
 }
 
-async function leggiCorpo(r: Response): Promise<string> {
+async function leggiCorpo(r: Response, sito: string): Promise<string> {
   if (!r.body) return '';
   const pezzi: Uint8Array[] = [];
   let n = 0;
   for await (const p of r.body as unknown as AsyncIterable<Uint8Array>) {
     n += p.length;
-    if (n > PAGINA_MASSIMA) throw new ErroreFonte('contratto', 'La pagina di Vinted è molto più grande del solito.', { byte: n });
+    if (n > PAGINA_MASSIMA) throw new ErroreFonte('contratto', `La pagina di ${sito} è molto più grande del solito.`, { byte: n });
     pezzi.push(p);
   }
   return Buffer.concat(pezzi).toString('utf8');
@@ -323,4 +325,61 @@ export async function leggiRicerca(indirizzo: string, l: Lettore, conCategorie =
   const r = await scarica(indirizzo, l);
   controllaBlocco(r.stato, r.intestazioni, r.testo);
   return leggiPagina(r.testo, letto.richiesta, conCategorie);
+}
+
+// ── Pagina di un singolo annuncio ───────────────────────────────────────────────────────────────────────────
+
+export type DettaglioVinted = { descrizione: string | null; disponibilita: Disponibilita | null; prezzo: number | null; valuta: string | null };
+
+/**
+ * La pagina di un annuncio, misurata il 18/12/2026: un blocco JSON-LD «Product» con descrizione e offerta
+ * (`availability` «InStock», prezzo, valuta) e, nel flusso della pagina, `is_closed`, `is_reserved`, `is_hidden` dell'annuncio.
+ * DEDOTTO, non visto: come appare un annuncio venduto (availability diversa o `is_closed` vero) o cancellato (404).
+ */
+export function leggiPaginaAnnuncio(html: string, id: string): DettaglioVinted {
+  const prodotti: Record<string, unknown>[] = [];
+  for (const m of html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    let j: unknown;
+    try { j = JSON.parse(m[1]!); } catch { continue; }
+    const voci = (Array.isArray(j) ? j : ((j as { '@graph'?: unknown[] })?.['@graph'] ?? [j])) as Record<string, unknown>[];
+    for (const v of voci) {
+      const tipo = v?.['@type'];
+      if (tipo === 'Product' || (Array.isArray(tipo) && tipo.includes('Product'))) prodotti.push(v);
+    }
+  }
+  const p = prodotti[0];
+  if (!p) throw new ErroreFonte('contratto', 'La pagina dell\'annuncio di Vinted non ha più i dati attesi.', { jsonld: false, byte: html.length });
+  const offerta = (Array.isArray(p.offers) ? p.offers[0] : p.offers) as { availability?: unknown; price?: unknown; priceCurrency?: unknown } | undefined;
+  const disp = typeof offerta?.availability === 'string' ? offerta.availability.replace(/^https?:\/\/schema\.org\//, '') : null;
+  let disponibilita: Disponibilita | null = disp === null ? null : disp === 'InStock' || disp === 'LimitedAvailability' ? 'disponibile' : 'chiuso';
+  // Gli stati si cercano solo dentro i dati di questo annuncio: nella pagina ci sono anche quelli degli annunci simili.
+  const inizio = html.search(new RegExp(`\\\\?"id\\\\?":${id.replace(/\D/g, '')}[,}]`));
+  if (inizio >= 0) {
+    const pezzo = html.slice(inizio, inizio + 30_000);
+    const stato = (nome: string): boolean | null => {
+      const m = pezzo.match(new RegExp(`\\\\?"${nome}\\\\?":(true|false)`));
+      return m ? m[1] === 'true' : null;
+    };
+    if (stato('is_closed')) disponibilita = 'chiuso';
+    else if (stato('is_hidden')) disponibilita = 'rimosso';
+    else if (stato('is_reserved')) disponibilita = 'riservato';
+  }
+  const prezzo = typeof offerta?.price === 'number' || typeof offerta?.price === 'string' ? Number(offerta.price) : NaN;
+  const descrizione = typeof p.description === 'string' ? senzaEntita(p.description).replace(/\s+/g, ' ').trim().slice(0, 5000) : null;
+  return {
+    descrizione: descrizione || null, disponibilita,
+    prezzo: Number.isFinite(prezzo) && prezzo >= 0 ? Math.round(prezzo * 100) : null,
+    valuta: typeof offerta?.priceCurrency === 'string' ? offerta.priceCurrency.slice(0, 3) : null,
+  };
+}
+
+/** Legge la pagina di un annuncio. Un annuncio che non c'è più è «rimosso»; 403, 429 e verifiche fermano Vinted come per le ricerche. */
+export async function leggiAnnuncio(url: string, id: string, l: Lettore): Promise<DettaglioVinted> {
+  let u: URL;
+  try { u = new URL(url); } catch { throw new ErroreFonte('richiesta', 'L\'indirizzo dell\'annuncio non è valido.'); }
+  if (u.protocol !== 'https:' || !SITO_FONTE.vinted.test(u.hostname) || !/^\/items\/\d+/.test(u.pathname)) throw new ErroreFonte('richiesta', 'Non è l\'indirizzo di un annuncio di Vinted.');
+  const r = await scarica(u.href, l);
+  if (r.stato === 404 || r.stato === 410) return { descrizione: null, disponibilita: 'rimosso', prezzo: null, valuta: null };
+  controllaBlocco(r.stato, r.intestazioni, r.testo);
+  return leggiPaginaAnnuncio(r.testo, id);
 }

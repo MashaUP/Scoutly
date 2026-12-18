@@ -21,7 +21,13 @@ async function trasporto(ctx: Contesto, prova?: { indirizzo: string; password: s
   return { t: posta.t, da: g.indirizzo };
 }
 
+/** Il server non può spedire posta (per esempio Railway gratuito): l'errore lo dice chiaro, senza tentativi alla cieca. */
+export class InvioChiuso extends Error {
+  constructor() { super('Su questo server l\'invio di email è chiuso: Scoutly legge la casella ma non può spedire.'); }
+}
+
 export async function spedisci(ctx: Contesto, m: Messaggio): Promise<string> {
+  if ((await ctx.servizi()).gmailSoloLettura) throw new InvioChiuso();
   const { t, da } = await trasporto(ctx);
   const sicuro = m.disiscrivi?.startsWith('https://') ? m.disiscrivi : null;
   const r = await t.sendMail({

@@ -2,8 +2,9 @@
 
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
-import { giudica } from '../../condiviso/confronto.ts';
-import type { AnnuncioLetto, Spec } from '../../condiviso/tipi.ts';
+import { giudicaPer } from '../../condiviso/confronto.ts';
+import { aggiornaSpec, notificaPer } from '../../condiviso/spec.ts';
+import type { AnnuncioLetto } from '../../condiviso/tipi.ts';
 import { annota, type Contesto } from '../contesto.ts';
 import { confermaGmail, leggiEmailSubito } from '../fonti/subito.ts';
 import { registraGiudizi, salvaAnnunci, type Riepilogo } from './valuta.ts';
@@ -22,7 +23,7 @@ export type Lettera = { idMessaggio: string; destinatari: string; da: string; og
 export async function ricevi(ctx: Contesto, l: Lettera): Promise<{ tipo: string; quanti: number } | null> {
   const codici = [...new Set([...l.destinatari.matchAll(/\+([0-9a-f]{12})@/gi)].map((m) => m[1]!.toLowerCase()))];
   if (!codici.length) return null;
-  const u = await ctx.db.uno<{ id: string; fuso: string; silenzio_da: number | null; silenzio_a: number | null; fonti_spente: string[] }>('select id, fuso, silenzio_da, silenzio_a, fonti_spente from utenti where indirizzo_subito = any($1::text[]) limit 1', [codici]);
+  const u = await ctx.db.uno<Utente>('select id, fuso, silenzio_da, silenzio_a, fonti_spente, notifiche_ferme_fino, avvisa_ribassi from utenti where indirizzo_subito = any($1::text[]) limit 1', [codici]);
   if (!u) return null;
   if (await ctx.db.uno('select 1 as c from posta where id_messaggio = $1', [l.idMessaggio])) return { tipo: 'gia_letta', quanti: 0 };
 
@@ -41,14 +42,18 @@ export async function ricevi(ctx: Contesto, l: Lettera): Promise<{ tipo: string;
   return { tipo, quanti: annunci.length };
 }
 
-async function registraSubito(ctx: Contesto, t: Contesto['db'], u: { id: string; fuso: string; silenzio_da: number | null; silenzio_a: number | null }, annunci: AnnuncioLetto[]): Promise<Riepilogo> {
-  const ricerche = (await t.q<{ id: string; spec: Spec }>(`select id, spec from ricerche where utente_id = $1 and stato = 'attiva'`, [u.id])).filter((r) => r.spec.fonti.includes('subito'));
-  const giudizi = ricerche.map((r) => ({ r, g: annunci.map((a) => ({ a, g: giudica(r.spec, a) })).filter((x) => x.g.corrispondenza !== 'estranea') }));
+type Utente = { id: string; fuso: string; silenzio_da: number | null; silenzio_a: number | null; fonti_spente: string[]; notifiche_ferme_fino: Date | null; avvisa_ribassi: boolean };
+
+async function registraSubito(ctx: Contesto, t: Contesto['db'], u: Utente, annunci: AnnuncioLetto[]): Promise<Riepilogo> {
+  const ricerche = (await t.q<{ id: string; spec: unknown; notifiche: boolean }>(`select id, spec, notifiche from ricerche where utente_id = $1 and stato = 'attiva'`, [u.id]))
+    .map((r) => ({ ...r, spec: aggiornaSpec(r.spec) })).filter((r) => r.spec.fonti.includes('subito'));
+  const giudizi = ricerche.map((r) => ({ r, g: annunci.map((a) => ({ a, g: giudicaPer(r.spec, 'subito', a) })).filter((x) => x.g.corrispondenza !== 'estranea') }));
   const utili = new Map(giudizi.flatMap((x) => x.g.map((y) => [y.a.id, y.a] as const)));
   const righe = await salvaAnnunci(t, 'subito', [...utili.values()], ctx.ora());
   const somma = { nuovi: 0, avvisi: 0 };
   for (const { r, g } of giudizi) {
-    const e = await registraGiudizi(ctx, t, { ricerca_id: r.id, utente_id: u.id, fuso: u.fuso, silenzio_da: u.silenzio_da, silenzio_a: u.silenzio_a }, g.map((x) => ({ riga: righe.get(x.a.id)!, g: x.g })), false);
+    const i = { ricerca_id: r.id, utente_id: u.id, fuso: u.fuso, silenzio_da: u.silenzio_da, silenzio_a: u.silenzio_a, avvisa: r.notifiche && notificaPer(r.spec, 'subito'), ferme_fino: u.notifiche_ferme_fino, avvisa_ribassi: u.avvisa_ribassi };
+    const e = await registraGiudizi(ctx, t, i, g.map((x) => ({ riga: righe.get(x.a.id)!, g: x.g })), false);
     somma.nuovi += e.nuovi;
     somma.avvisi += e.avvisi;
   }
@@ -58,6 +63,28 @@ async function registraSubito(ctx: Contesto, t: Contesto['db'], u: { id: string;
 const INTESTAZIONI = ['delivered-to', 'x-forwarded-to', 'x-forwarded-for', 'to', 'cc', 'x-original-to'];
 
 /** Apre la casella, legge le lettere nuove degli ultimi tre giorni, cancella quelle già lette da una settimana. */
+/** Prova solo la lettura della casella (IMAP): serve per Subito anche dove l'invio è chiuso. */
+export async function provaImap(ctx: Contesto, indirizzo: string, password: string): Promise<void> {
+  const { host, porta, tls } = ctx.cfg.gmail.imap;
+  const c = new ImapFlow({ host, port: porta, secure: tls, auth: { user: indirizzo, pass: password }, logger: false, socketTimeout: 20_000, greetingTimeout: 15_000 });
+  c.on('error', () => {});
+  await c.connect();
+  await c.logout().catch(() => c.close());
+}
+
+/** Legge la casella e tiene lo stato di Subito: un errore di connessione si vede tra i marketplace. */
+export async function controllaPostaConStato(ctx: Contesto): Promise<number> {
+  if (!(await ctx.servizi()).gmail) return 0;
+  try {
+    const n = await controllaPosta(ctx);
+    await ctx.db.q(`update fonti set errori_di_fila = 0, motivo = null, ultima_lettura = $1, ultimo_successo = $1 where id = 'subito' and (errori_di_fila > 0 or ultimo_successo is null or ultimo_successo < $1)`, [ctx.ora()]);
+    return n;
+  } catch (e) {
+    await ctx.db.q(`update fonti set errori_di_fila = errori_di_fila + 1, motivo = $1, ultima_lettura = $2 where id = 'subito'`, ['La casella Gmail non risponde o non accetta l\'accesso.', ctx.ora()]);
+    throw e;
+  }
+}
+
 export async function controllaPosta(ctx: Contesto): Promise<number> {
   const { gmail } = await ctx.servizi();
   if (!gmail) return 0;

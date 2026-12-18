@@ -1,11 +1,12 @@
 // Il bot di Telegram: collega le chat, crea ricerche da un messaggio, risponde ai pulsanti degli avvisi.
 // Chiede lui i messaggi a Telegram (niente indirizzo pubblico da esporre), quindi funziona anche in casa.
 
-import { conta, giudica } from '../../condiviso/confronto.ts';
+import { conta, giudicaPer } from '../../condiviso/confronto.ts';
+import { aggiornaSpec } from '../../condiviso/spec.ts';
 import { interpreta } from '../../condiviso/frase.ts';
 import { euro } from '../../condiviso/prezzi.ts';
 import { titoloDi } from '../../condiviso/richieste.ts';
-import type { AnnuncioLetto, Spec } from '../../condiviso/tipi.ts';
+import type { AnnuncioLetto, Fonte, Spec } from '../../condiviso/tipi.ts';
 import { annota, leggiImpostazione, scriviImpostazione, type Contesto } from '../contesto.ts';
 import { escludiParola, nonCentra, salva } from '../motore/azioni.ts';
 import { attesa } from '../motore/lettore.ts';
@@ -122,14 +123,15 @@ export async function avanzaBozze(ctx: Contesto): Promise<void> {
     if (taceFino(ctx, b.chat)) continue;
     const presa = await ctx.db.uno(`update bozze set stato = 'pronta' where id = $1 and stato = 'lettura' returning id`, [b.id]);
     if (!presa) continue;
-    const letture = await ctx.db.q<{ stato: string; errore: string | null; risultati: PaginaSalvata | null }>('select stato, errore, risultati from letture where id = any($1::uuid[])', [b.letture]);
+    const letture = await ctx.db.q<{ fonte: Fonte; stato: string; errore: string | null; risultati: PaginaSalvata | null }>('select fonte, stato, errore, risultati from letture where id = any($1::uuid[])', [b.letture]);
     const titolo = `<b>${h(titoloDi(b.spec))}</b>${riga(b.spec) ? `\n${h(riga(b.spec))}` : ''}`;
     const lette = letture.filter((l) => l.risultati);
     let testo: string;
     if (!lette.length) testo = `${titolo}\n\n${h(letture[0]?.errore ?? 'Non sono riuscito a leggere Vinted.')} Puoi attivarla lo stesso: la controllo appena riprendo.`;
     else {
-      const annunci = [...new Map(lette.flatMap((l) => l.risultati!.annunci).map((a) => [a.id, a])).values()];
-      const giudicati = annunci.map((a) => ({ a, g: giudica(b.spec, a) }));
+      const spec = aggiornaSpec(b.spec);
+      const annunci = [...new Map(lette.flatMap((l) => l.risultati!.annunci.map((a) => ({ ...a, fonte: l.fonte }))).map((a) => [`${a.fonte}:${a.id}`, a])).values()];
+      const giudicati = annunci.map((a) => ({ a, g: giudicaPer(spec, a.fonte, a) }));
       const n = conta(giudicati.map((x) => x.g));
       const esempi = giudicati.filter((x) => x.g.esito === 'avviso').slice(0, 3).map(({ a }: { a: AnnuncioLetto }) => `• ${h(a.titolo.slice(0, 70))}, ${h(euro(a.prezzo, a.valuta))}`);
       testo = [titolo, '', `Risultati individuati: <b>${n.individuati}</b>`, `Corrispondenze precise: <b>${n.precise}</b>`, `Corrispondenze parziali: <b>${n.parziali}</b>`, `Risultati esclusi: <b>${n.escluse}</b>`,

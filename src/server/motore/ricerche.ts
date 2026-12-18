@@ -2,12 +2,15 @@
 
 import { nomiDi } from '../../condiviso/confronto.ts';
 import { INTERVALLO, intervalloValido, lettureAlGiorno, prossimaFascia } from '../../condiviso/orari.ts';
-import { elenco } from '../../condiviso/testo.ts';
-import { CONDIZIONI, FONTI, type Modo, type Spec } from '../../condiviso/tipi.ts';
+import { cosaCambia } from '../../condiviso/modifiche.ts';
+import { aggiornaSpec, prezzoValido, specPer } from '../../condiviso/spec.ts';
+import { CONDIZIONI, FONTI, NOME_FONTE, type Fonte, type Spec } from '../../condiviso/tipi.ts';
+import { connettore } from '../fonti/connettori.ts';
 import { richiesteDi, titoloDi } from '../../condiviso/richieste.ts';
 import { indirizzoVinted, leggiLinkVinted } from '../../condiviso/vinted-url.ts';
 import type { Contesto } from '../contesto.ts';
 import type { Db } from '../db.ts';
+import { statoFonte } from './fonti.ts';
 import { registraPagina, rigiudica, type PaginaSalvata } from './valuta.ts';
 
 export class ErroreRichiesta extends Error {
@@ -15,50 +18,42 @@ export class ErroreRichiesta extends Error {
   constructor(messaggio: string, stato = 400) { super(messaggio); this.name = 'ErroreRichiesta'; this.stato = stato; }
 }
 
-const intero = (v: unknown, massimo: number): number | null => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= massimo ? (v as number) : null);
-
 /** Un limite di prezzo sbagliato non si ignora: la ricerca sembrerebbe a posto e avviserebbe per tutto. */
-function prezzo(v: unknown): number | null {
-  if (v === null || v === undefined) return null;
-  const n = intero(v, 99_999_900);
-  if (n === null) throw new ErroreRichiesta('Il prezzo non è valido.');
-  return n;
+function prezzo(v: unknown, dove = ''): void {
+  if (v === null || v === undefined) return;
+  if (prezzoValido(v) === null) throw new ErroreRichiesta(`Il prezzo${dove} non è valido.`);
 }
 
 /** Controlla e ripulisce quello che arriva dall'interfaccia o dal bot. Le frasi d'errore sono per chi usa Scoutly. */
 export function controllaSpec(grezza: unknown): Spec {
   const g = (grezza && typeof grezza === 'object' ? grezza : {}) as Record<string, unknown>;
-  const testo = (v: unknown, massimo: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, massimo) : '');
-  const voci = (v: unknown, n: number): string[] => elenco(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 80)) : [], n);
-  const cat = g.categoria as { id?: unknown; titolo?: unknown } | null | undefined;
-  const idCat = intero(cat?.id, 999_999);
-  const spec: Spec = {
-    schema: 1,
-    nome: testo(g.nome, 120),
-    altriNomi: voci(g.altriNomi, 8),
-    variante: testo(g.variante, 60),
-    obbligatorie: voci(g.obbligatorie, 10),
-    escluse: voci(g.escluse, 40),
-    prezzoDa: prezzo(g.prezzoDa),
-    prezzoA: prezzo(g.prezzoA),
-    condizioni: Array.isArray(g.condizioni) ? CONDIZIONI.map((c) => c.id).filter((id) => (g.condizioni as unknown[]).includes(id)) : [],
-    categoria: idCat ? { id: idCat, titolo: testo(cat?.titolo, 120) || 'Categoria' } : null,
-    senzaAccessori: g.senzaAccessori !== false,
-    senzaEspansioni: g.senzaEspansioni === true,
-    modo: (['stretto', 'equilibrato', 'ampio'] as Modo[]).find((m) => m === g.modo) ?? 'equilibrato',
-    fonti: FONTI.filter((f) => (Array.isArray(g.fonti) ? (g.fonti as unknown[]).includes(f) : f === 'vinted')),
-    link: null,
-  };
+  prezzo(g.prezzoDa);
+  prezzo(g.prezzoA);
+  const mercati = (g.mercati && typeof g.mercati === 'object' ? g.mercati : {}) as Record<string, Record<string, unknown> | undefined>;
+  for (const f of FONTI) {
+    const m = mercati[f];
+    if (!m || typeof m !== 'object') continue;
+    prezzo(m.prezzoDa, ` di ${NOME_FONTE[f]}`);
+    prezzo(m.prezzoA, ` di ${NOME_FONTE[f]}`);
+    if (m.intervallo !== undefined && m.intervallo !== null && !intervalloValido(m.intervallo)) throw new ErroreRichiesta(`L'intervallo di ${NOME_FONTE[f]} va da ${INTERVALLO.minimo} a ${INTERVALLO.massimo} minuti.`);
+  }
+  const spec = aggiornaSpec({ ...g, link: null });
   if (typeof g.link === 'string' && g.link.trim()) {
     const l = leggiLinkVinted(g.link);
     if (!l.ok) throw new ErroreRichiesta(l.motivo);
     spec.link = indirizzoVinted(l.richiesta);
+    spec.condizioni = [];
+    spec.categoria = null;
   }
   if (spec.condizioni.length === CONDIZIONI.length) spec.condizioni = [];
   if (!spec.fonti.length) throw new ErroreRichiesta('Scegli almeno un marketplace.');
   if (!nomiDi(spec).length && !spec.link && !spec.categoria) throw new ErroreRichiesta('Scrivi cosa cerchi, scegli una categoria o incolla un link di Vinted.');
-  if (!nomiDi(spec).length && spec.fonti.includes('subito')) throw new ErroreRichiesta('Per gli avvisi di Subito serve il nome di quello che cerchi: i filtri di Vinted lì non valgono.');
-  if (spec.prezzoDa !== null && spec.prezzoA !== null && spec.prezzoDa > spec.prezzoA) throw new ErroreRichiesta('Il prezzo minimo è più alto del massimo.');
+  const senzaNome = spec.fonti.filter((f) => f !== 'vinted');
+  if (!nomiDi(spec).length && senzaNome.length) throw new ErroreRichiesta(`Per ${senzaNome.map((f) => NOME_FONTE[f]).join(' e ')} serve il nome di quello che cerchi: i filtri di Vinted lì non valgono.`);
+  for (const f of spec.fonti) {
+    const e = specPer(spec, f);
+    if (e.prezzoDa !== null && e.prezzoA !== null && e.prezzoDa > e.prezzoA) throw new ErroreRichiesta(spec.mercati[f] && (spec.mercati[f]!.prezzoDa !== undefined || spec.mercati[f]!.prezzoA !== undefined) ? `Su ${NOME_FONTE[f]} il prezzo minimo è più alto del massimo.` : 'Il prezzo minimo è più alto del massimo.');
+  }
   return spec;
 }
 
@@ -75,13 +70,14 @@ export function controllaIntervallo(v: unknown): number {
 
 /** Pagine al giorno lasciate libere per anteprime e prove. */
 const RISERVA = 50;
+export const riserva = (pagine: number): number => Math.min(RISERVA, pagine * 0.05);
 
 /**
  * Il tetto del server si divide così: chi chiede poco ha tutto, agli altri tocca una parte uguale. Restituisce quante letture
  * al giorno può avere al massimo una ricerca, o `null` se c'è posto per tutte. Non scende mai sotto una.
  */
 export function livello(domande: number[], pagine: number): number | null {
-  let resta = Math.max(1, pagine - Math.min(RISERVA, pagine * 0.05));
+  let resta = Math.max(1, pagine - riserva(pagine));
   if (domande.reduce((s, d) => s + d, 0) <= resta) return null;
   const v = [...domande].sort((a, b) => a - b);
   for (const [i, d] of v.entries()) {
@@ -97,10 +93,17 @@ export const pausaMinima = (giri: number | null): number => (giri === null || gi
 
 export type Ritmo = { ricerche: number; previste: number; giri: number | null };
 
-/** Quante letture al giorno chiedono tutte le ricerche attive, di tutti. Chi cerca la stessa cosa alle stesse ore conta una volta. */
-export async function ritmo(db: Db, pagine: number): Promise<Ritmo> {
-  const r = await db.q<{ piano_id: string; orari: number[]; intervallo: number }>(`select distinct rp.piano_id, coalesce(r.orari, u.orari) as orari, coalesce(r.intervallo, u.intervallo) as intervallo, u.fuso
-    from ricerche_piani rp join ricerche r on r.id = rp.ricerca_id join utenti u on u.id = r.utente_id where r.stato = 'attiva' and not ('vinted' = any(u.fonti_spente))`);
+/** L'intervallo di una ricerca su un marketplace: quello del marketplace, poi quello della ricerca, poi quello della persona. */
+export const INTERVALLO_SQL = `coalesce(case when jsonb_typeof(r.spec->'mercati'->p.fonte->'intervallo') = 'number' then (r.spec->'mercati'->p.fonte->>'intervallo')::smallint end, r.intervallo, u.intervallo)`;
+
+/** Letture al giorno per le ricerche di un marketplace: tutto il suo tetto. Le pagine dei singoli annunci usano solo quello che avanza. */
+export const pagineRicerche = (ctx: Contesto, fonte: string): number => connettore(fonte as Fonte)?.pagineGiorno(ctx) ?? ctx.cfg.vinted.pagineGiorno;
+
+/** Quante letture al giorno chiedono tutte le ricerche attive su un marketplace, di tutti. Chi cerca la stessa cosa alle stesse ore conta una volta. */
+export async function ritmo(db: Db, fonte: string, pagine: number): Promise<Ritmo> {
+  const r = await db.q<{ piano_id: string; orari: number[]; intervallo: number }>(`select distinct rp.piano_id, coalesce(r.orari, u.orari) as orari, ${INTERVALLO_SQL} as intervallo, u.fuso
+    from ricerche_piani rp join ricerche r on r.id = rp.ricerca_id join utenti u on u.id = r.utente_id join piani p on p.id = rp.piano_id
+    where r.stato = 'attiva' and p.fonte = $1 and not (p.fonte = any(u.fonti_spente))`, [fonte]);
   const per = new Map<string, number>();
   for (const x of r) per.set(x.piano_id, (per.get(x.piano_id) ?? 0) + lettureAlGiorno(x.orari, x.intervallo));
   const domande = [...per.values()];
@@ -110,7 +113,7 @@ export async function ritmo(db: Db, pagine: number): Promise<Ritmo> {
 /** Ricalcola il prossimo giro di un piano dagli orari di chi lo usa. Nessuno lo usa più: nessun giro. */
 export async function aggiornaProssimo(ctx: Contesto, t: Db, pianoId: string, opzioni: { subito?: boolean } = {}): Promise<Date | null> {
   const ora = ctx.ora();
-  const iscritte = await t.q<{ orari: number[]; intervallo: number; fuso: string; avviata_il: Date | null }>(`select coalesce(r.orari, u.orari) as orari, coalesce(r.intervallo, u.intervallo) as intervallo, u.fuso, rp.avviata_il
+  const iscritte = await t.q<{ orari: number[]; intervallo: number; fuso: string; avviata_il: Date | null; fonte: string }>(`select coalesce(r.orari, u.orari) as orari, ${INTERVALLO_SQL} as intervallo, u.fuso, rp.avviata_il, p.fonte
     from ricerche_piani rp join ricerche r on r.id = rp.ricerca_id join utenti u on u.id = r.utente_id join piani p on p.id = rp.piano_id
     where rp.piano_id = $1 and r.stato = 'attiva' and (r.scade_il is null or r.scade_il > $2) and not (p.fonte = any(u.fonti_spente))`, [pianoId, ora]);
   let prossimo: Date | null = null;
@@ -118,7 +121,8 @@ export async function aggiornaProssimo(ctx: Contesto, t: Db, pianoId: string, op
     if (opzioni.subito || iscritte.some((i) => !i.avviata_il)) prossimo = ora;
     else {
       const ultimo = (await t.uno<{ ultimo_il: Date | null }>('select ultimo_il from piani where id = $1', [pianoId]))?.ultimo_il;
-      const { giri } = await ritmo(t, ctx.cfg.vinted.pagineGiorno);
+      const fonte = iscritte[0]!.fonte;
+      const { giri } = await ritmo(t, fonte, pagineRicerche(ctx, fonte));
       for (const i of iscritte) {
         // Se non c'è posto per tutte, questa rallenta solo se chiede più della sua parte: prima si allarga l'intervallo, poi si saltano fasce.
         const troppe = giri !== null && lettureAlGiorno(i.orari, i.intervallo) > giri;
@@ -133,7 +137,28 @@ export async function aggiornaProssimo(ctx: Contesto, t: Db, pianoId: string, op
   return prossimo;
 }
 
-export type DatiRicerca = { spec: Spec; titolo?: string; orari?: number[] | null; intervallo?: number | null; canali?: string[] | null; scadeIl?: Date | null };
+export type DatiRicerca = {
+  spec: Spec; titolo?: string; orari?: number[] | null; intervallo?: number | null; canali?: string[] | null; scadeIl?: Date | null;
+  /** `undefined`: resta com'è. */
+  gruppo?: string | null; notifiche?: boolean;
+  /** Solo alla creazione: una copia nasce in pausa. */
+  stato?: 'attiva' | 'pausa';
+  /** Prima voce dello storico alla creazione. */
+  nota?: string;
+};
+
+/** Scrive una voce dello storico delle modifiche. */
+export async function annotaModifica(t: Db, ricercaId: string, cosa: string[], quando: Date): Promise<void> {
+  if (cosa.length) await t.q('insert into ricerche_modifiche (ricerca_id, quando, cosa) values ($1, $2, $3)', [ricercaId, quando, cosa.slice(0, 40)]);
+}
+
+/** Il gruppo deve essere della stessa persona. */
+async function gruppoDi(t: Db, utenteId: string, gruppo: string | null): Promise<{ id: string; nome: string } | null> {
+  if (gruppo === null) return null;
+  const g = await t.uno<{ id: string; nome: string }>('select id, nome from gruppi where id = $1 and utente_id = $2', [gruppo, utenteId]);
+  if (!g) throw new ErroreRichiesta('Questo gruppo non esiste più.', 404);
+  return g;
+}
 
 /**
  * Crea o modifica una ricerca. Se l'anteprima è fresca, i suoi risultati diventano il punto di partenza: gli annunci già
@@ -147,16 +172,24 @@ export async function salvaRicerca(ctx: Contesto, utenteId: string, dati: DatiRi
     const titolo = (dati.titolo?.trim() || titoloDi(spec)).slice(0, 120);
     let ricercaId: string;
     let cambiata = true;
+    const gruppo = dati.gruppo === undefined ? undefined : await gruppoDi(t, utenteId, dati.gruppo);
     if (id) {
-      const vecchia = await t.uno<{ spec: unknown }>('select spec from ricerche where id = $1 and utente_id = $2', [id, utenteId]);
-      cambiata = !vecchia || JSON.stringify(controllaSpec(vecchia.spec)) !== JSON.stringify(spec);
-      const r = await t.uno<{ id: string }>(`update ricerche set titolo = $3, spec = $4, orari = $5, scade_il = $6, modificata_il = $7, intervallo = $8, problema = null where id = $1 and utente_id = $2 returning id`,
-        [id, utenteId, titolo, JSON.stringify(spec), dati.orari ?? null, dati.scadeIl ?? null, ora, dati.intervallo ?? null]);
-      if (!r) throw new ErroreRichiesta('Questa ricerca non esiste più.', 404);
-      ricercaId = r.id;
+      const vecchia = await t.uno<{ titolo: string; spec: unknown; orari: number[] | null; intervallo: number | null; gruppo_id: string | null; notifiche: boolean }>('select titolo, spec, orari, intervallo, gruppo_id, notifiche from ricerche where id = $1 and utente_id = $2 for update', [id, utenteId]);
+      if (!vecchia) throw new ErroreRichiesta('Questa ricerca non esiste più.', 404);
+      const prima = aggiornaSpec(vecchia.spec);
+      cambiata = JSON.stringify(prima) !== JSON.stringify(spec);
+      await t.q(`update ricerche set titolo = $3, spec = $4, orari = $5, scade_il = $6, modificata_il = $7, intervallo = $8, problema = null,
+        gruppo_id = case when $9 then $10::uuid else gruppo_id end, notifiche = coalesce($11, notifiche) where id = $1 and utente_id = $2`,
+        [id, utenteId, titolo, JSON.stringify(spec), dati.orari ?? null, dati.scadeIl ?? null, ora, dati.intervallo ?? null, gruppo !== undefined, gruppo?.id ?? null, dati.notifiche ?? null]);
+      ricercaId = id;
+      const cosa = cosaCambia({ titolo: vecchia.titolo, spec: prima, orari: vecchia.orari, intervallo: vecchia.intervallo }, { titolo, spec, orari: dati.orari ?? null, intervallo: dati.intervallo ?? null });
+      if (gruppo !== undefined && (gruppo?.id ?? null) !== vecchia.gruppo_id) cosa.push(gruppo ? `Gruppo: ${gruppo.nome}` : 'Gruppo: nessuno');
+      if (dati.notifiche !== undefined && dati.notifiche !== vecchia.notifiche) cosa.push(dati.notifiche ? 'Avvisi: accesi' : 'Avvisi: spenti');
+      await annotaModifica(t, ricercaId, cosa, ora);
     } else {
-      ricercaId = (await t.uno<{ id: string }>(`insert into ricerche (utente_id, titolo, spec, orari, scade_il, creata_il, modificata_il, intervallo) values ($1, $2, $3, $4, $5, $6, $6, $7) returning id`,
-        [utenteId, titolo, JSON.stringify(spec), dati.orari ?? null, dati.scadeIl ?? null, ora, dati.intervallo ?? null]))!.id;
+      ricercaId = (await t.uno<{ id: string }>(`insert into ricerche (utente_id, titolo, spec, orari, scade_il, creata_il, modificata_il, intervallo, gruppo_id, notifiche, stato) values ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10) returning id`,
+        [utenteId, titolo, JSON.stringify(spec), dati.orari ?? null, dati.scadeIl ?? null, ora, dati.intervallo ?? null, gruppo?.id ?? null, dati.notifiche ?? true, dati.stato ?? 'attiva']))!.id;
+      await annotaModifica(t, ricercaId, [dati.nota ?? 'Creata'], ora);
     }
 
     await t.q('delete from ricerche_canali where ricerca_id = $1', [ricercaId]);
@@ -193,8 +226,10 @@ export async function salvaRicerca(ctx: Contesto, utenteId: string, dati: DatiRi
 
 export async function cambiaStato(ctx: Contesto, utenteId: string, id: string, stato: 'attiva' | 'pausa'): Promise<void> {
   await ctx.db.tx(async (t) => {
-    const r = await t.uno('update ricerche set stato = $3, problema = null where id = $1 and utente_id = $2 returning id', [id, utenteId, stato]);
-    if (!r) throw new ErroreRichiesta('Questa ricerca non esiste più.', 404);
+    const prima = await t.uno<{ stato: string }>('select stato from ricerche where id = $1 and utente_id = $2 for update', [id, utenteId]);
+    if (!prima) throw new ErroreRichiesta('Questa ricerca non esiste più.', 404);
+    await t.q('update ricerche set stato = $3, problema = null where id = $1 and utente_id = $2', [id, utenteId, stato]);
+    if (prima.stato !== stato) await annotaModifica(t, id, [stato === 'pausa' ? 'Messa in pausa' : 'Riattivata'], ctx.ora());
     // Alla ripresa quello che è uscito nel frattempo si vede, ma non fa partire una raffica di avvisi.
     if (stato === 'attiva') await t.q('update ricerche_piani set avviata_il = null where ricerca_id = $1', [id]);
     for (const p of await t.q<{ piano_id: string }>('select piano_id from ricerche_piani where ricerca_id = $1', [id])) await aggiornaProssimo(ctx, t, p.piano_id);
@@ -219,10 +254,25 @@ export async function ripianifica(ctx: Contesto, utenteId: string): Promise<void
 }
 
 /** Mette in coda le letture per un'anteprima, o riusa quelle di meno di 10 minuti fa. */
-export async function chiediAnteprima(ctx: Contesto, utenteId: string, spec: Spec, motivo: 'anteprima' | 'prova' = 'anteprima'): Promise<{ id: string; pronta: boolean }[]> {
+/** I marketplace che adesso possono leggere per questa ricerca, e perché gli altri no. */
+export async function fontiPronte(ctx: Contesto, spec: Spec): Promise<{ pronte: Fonte[]; saltate: { fonte: Fonte; motivo: string }[] }> {
+  const pronte: Fonte[] = [];
+  const saltate: { fonte: Fonte; motivo: string }[] = [];
+  for (const f of new Set(richiesteDi(spec).map((r) => r.fonte))) {
+    const c = connettore(f)!;
+    const s = await statoFonte(ctx, f);
+    const manca = await c.nonPronto(ctx);
+    if (manca) saltate.push({ fonte: f, motivo: manca });
+    else if (s.stato !== 'attiva') saltate.push({ fonte: f, motivo: `${NOME_FONTE[f]} adesso è fermo: ${s.motivo ?? 'la lettura è sospesa'}.` });
+    else pronte.push(f);
+  }
+  return { pronte, saltate };
+}
+
+export async function chiediAnteprima(ctx: Contesto, utenteId: string, spec: Spec, motivo: 'anteprima' | 'prova' = 'anteprima', fonti: Fonte[] | null = null): Promise<{ id: string; pronta: boolean }[]> {
   const ora = ctx.ora();
   const letture: { id: string; pronta: boolean }[] = [];
-  for (const r of richiesteDi(spec)) {
+  for (const r of richiesteDi(spec).filter((x) => !fonti || fonti.includes(x.fonte))) {
     const fresca = motivo === 'anteprima' ? await ctx.db.uno<{ id: string; stato: string }>(`select id, stato from letture where chiave = $1 and fonte = $2
       and ((stato = 'riuscita' and risultati is not null and finita_il > $3) or (stato in ('in_coda', 'in_corso') and utente_id = $4)) order by creata_il desc limit 1`,
     [r.chiave, r.fonte, new Date(ora.getTime() - 10 * 60_000), utenteId]) : null;
@@ -234,4 +284,88 @@ export async function chiediAnteprima(ctx: Contesto, utenteId: string, spec: Spe
     }
   }
   return letture;
+}
+
+/** Rinomina, sposta in un gruppo, accende o spegne gli avvisi. Ogni cambio finisce nello storico. */
+export async function aggiornaRicerca(ctx: Contesto, utenteId: string, id: string, d: { titolo?: string; gruppo?: string | null; notifiche?: boolean }): Promise<void> {
+  await ctx.db.tx(async (t) => {
+    const r = await t.uno<{ titolo: string; gruppo_id: string | null; notifiche: boolean }>('select titolo, gruppo_id, notifiche from ricerche where id = $1 and utente_id = $2 for update', [id, utenteId]);
+    if (!r) throw new ErroreRichiesta('Questa ricerca non esiste più.', 404);
+    const cosa: string[] = [];
+    const titolo = d.titolo === undefined ? r.titolo : d.titolo.replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!titolo) throw new ErroreRichiesta('Scrivi un nome per la ricerca.');
+    if (titolo !== r.titolo) cosa.push(`Nome: «${r.titolo}» → «${titolo}»`);
+    const g = d.gruppo === undefined ? undefined : await gruppoDi(t, utenteId, d.gruppo);
+    if (g !== undefined && (g?.id ?? null) !== r.gruppo_id) cosa.push(g ? `Gruppo: ${g.nome}` : 'Gruppo: nessuno');
+    if (d.notifiche !== undefined && d.notifiche !== r.notifiche) cosa.push(d.notifiche ? 'Avvisi: accesi' : 'Avvisi: spenti');
+    await t.q('update ricerche set titolo = $3, gruppo_id = case when $4 then $5::uuid else gruppo_id end, notifiche = coalesce($6, notifiche), modificata_il = $7 where id = $1 and utente_id = $2',
+      [id, utenteId, titolo, g !== undefined, g?.id ?? null, d.notifiche ?? null, ctx.ora()]);
+    // Avvisi spenti: quelli ancora in fila per questa sola ricerca non partono più.
+    if (d.notifiche === false) await t.q(`update avvisi set stato = 'annullato' where stato = 'in_attesa' and ricerche = array[$1]::uuid[]`, [id]);
+    await annotaModifica(t, id, cosa, ctx.ora());
+  });
+}
+
+/** Una copia con le stesse regole, in pausa: si modifica e poi si attiva. */
+export async function duplicaRicerca(ctx: Contesto, utenteId: string, id: string): Promise<string> {
+  const r = await ctx.db.uno<{ titolo: string; spec: unknown; orari: number[] | null; intervallo: number | null; gruppo_id: string | null; notifiche: boolean; scade_il: Date | null }>(
+    'select titolo, spec, orari, intervallo, gruppo_id, notifiche, scade_il from ricerche where id = $1 and utente_id = $2', [id, utenteId]);
+  if (!r) throw new ErroreRichiesta('Questa ricerca non esiste più.', 404);
+  const canali = (await ctx.db.q<{ canale_id: string }>('select canale_id from ricerche_canali where ricerca_id = $1', [id])).map((c) => c.canale_id);
+  return salvaRicerca(ctx, utenteId, {
+    spec: aggiornaSpec(r.spec), titolo: `${r.titolo} (copia)`.slice(0, 120), orari: r.orari, intervallo: r.intervallo, canali: canali.length ? canali : null,
+    scadeIl: r.scade_il, gruppo: r.gruppo_id, notifiche: r.notifiche, stato: 'pausa', nota: `Creata come copia di «${r.titolo}»`,
+  });
+}
+
+export type AzioneMultipla = 'pausa' | 'riprendi' | 'elimina' | 'gruppo' | 'avvisi_si' | 'avvisi_no';
+export const eAzioneMultipla = (v: unknown): v is AzioneMultipla => typeof v === 'string' && ['pausa', 'riprendi', 'elimina', 'gruppo', 'avvisi_si', 'avvisi_no'].includes(v);
+
+/** La stessa azione su più ricerche. Si ferma al primo errore e dice quante ne ha già fatte. */
+export async function azioneMultipla(ctx: Contesto, utenteId: string, ids: string[], azione: AzioneMultipla, gruppo: string | null = null): Promise<number> {
+  const mie = (await ctx.db.q<{ id: string }>('select id from ricerche where utente_id = $1 and id = any($2::uuid[])', [utenteId, ids])).map((r) => r.id);
+  if (!mie.length) throw new ErroreRichiesta('Nessuna delle ricerche scelte esiste più.', 404);
+  let fatte = 0;
+  for (const id of mie) {
+    if (azione === 'pausa' || azione === 'riprendi') await cambiaStato(ctx, utenteId, id, azione === 'pausa' ? 'pausa' : 'attiva');
+    else if (azione === 'elimina') await eliminaRicerca(ctx, utenteId, id);
+    else if (azione === 'gruppo') await aggiornaRicerca(ctx, utenteId, id, { gruppo });
+    else await aggiornaRicerca(ctx, utenteId, id, { notifiche: azione === 'avvisi_si' });
+    fatte++;
+  }
+  return fatte;
+}
+
+const nomeGruppo = (v: unknown): string => {
+  const n = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+  if (!n) throw new ErroreRichiesta('Scrivi un nome per il gruppo.');
+  return n;
+};
+
+export async function creaGruppo(ctx: Contesto, utenteId: string, nome: unknown): Promise<string> {
+  const n = nomeGruppo(nome);
+  const tanti = await ctx.db.uno<{ n: number }>('select count(*)::int as n from gruppi where utente_id = $1', [utenteId]);
+  if (tanti!.n >= 50) throw new ErroreRichiesta('Hai già 50 gruppi: unisci quelli simili.');
+  const g = await ctx.db.uno<{ id: string }>(`insert into gruppi (utente_id, nome, ordine, creato_il) values ($1, $2, $3, $4) on conflict (utente_id, nome) do nothing returning id`, [utenteId, n, tanti!.n, ctx.ora()]);
+  if (!g) throw new ErroreRichiesta(`Hai già un gruppo «${n}».`);
+  return g.id;
+}
+
+export async function rinominaGruppo(ctx: Contesto, utenteId: string, id: string, nome: unknown): Promise<void> {
+  const n = nomeGruppo(nome);
+  const doppio = await ctx.db.uno('select 1 from gruppi where utente_id = $1 and nome = $2 and id <> $3', [utenteId, n, id]);
+  if (doppio) throw new ErroreRichiesta(`Hai già un gruppo «${n}».`);
+  const g = await ctx.db.uno('update gruppi set nome = $3 where id = $1 and utente_id = $2 returning id', [id, utenteId, n]);
+  if (!g) throw new ErroreRichiesta('Questo gruppo non esiste più.', 404);
+}
+
+/** Le ricerche del gruppo restano, senza gruppo. */
+export async function eliminaGruppo(ctx: Contesto, utenteId: string, id: string): Promise<void> {
+  await ctx.db.tx(async (t) => {
+    const g = await t.uno<{ nome: string }>('delete from gruppi where id = $1 and utente_id = $2 returning nome', [id, utenteId]);
+    if (!g) throw new ErroreRichiesta('Questo gruppo non esiste più.', 404);
+    // La chiave esterna ha già tolto il gruppo dalle ricerche: resta la traccia nello storico.
+    const r = await t.q<{ id: string }>('select id from ricerche where utente_id = $1 and gruppo_id is null and id in (select ricerca_id from ricerche_modifiche where $2 = any(cosa))', [utenteId, `Gruppo: ${g.nome}`]);
+    for (const x of r) await annotaModifica(t, x.id, [`Gruppo «${g.nome}» eliminato`], ctx.ora());
+  });
 }

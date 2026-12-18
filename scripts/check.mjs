@@ -68,10 +68,10 @@ for (const f of testi.filter((x) => x !== '.env' && x !== 'package-lock.json')) 
 // ── Promesse del progetto ────────────────────────────────────────────────────────────────────────────────────
 const codice = testi.filter((f) => /^src\/.*\.tsx?$/.test(f));
 // L'elenco chiuso di chi può parlare con l'esterno: un file nuovo che chiama la rete va aggiunto qui apposta.
-const RETE = new Set(['src/server/fonti/vinted.ts', 'src/server/avvisi/telegram.ts', 'src/server/http/accesso.ts', 'src/web/rete.ts', 'src/web/sw.ts', 'src/web/componenti/piede.tsx']);
+const RETE = new Set(['src/server/fonti/vinted.ts', 'src/server/fonti/ebay.ts', 'src/server/avvisi/telegram.ts', 'src/server/http/accesso.ts', 'src/web/rete.ts', 'src/web/sw.ts', 'src/web/componenti/piede.tsx']);
 for (const f of codice) {
   const t = leggi(f);
-  if (/\bfetch\(|\?\? fetch;|https?\.(?:get|request)\(|XMLHttpRequest|WebSocket|sendBeacon/.test(t) && !RETE.has(f)) no(f, 'chiama la rete ma non è nell\'elenco di check.mjs');
+  if (/\bfetch\(|\?\? fetch[;)]|https?\.(?:get|request)\(|XMLHttpRequest|WebSocket|sendBeacon/.test(t) && !RETE.has(f)) no(f, 'chiama la rete ma non è nell\'elenco di check.mjs');
   if (/innerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function\(/.test(t)) no(f, 'scrive HTML a mano o esegue testo come codice');
   if (/(?:TODO|FIXME|XXX)\b/.test(t)) no(f, 'contiene un promemoria: va in TODO.md o risolto');
 }

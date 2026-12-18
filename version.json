@@ -1,10 +1,15 @@
 {
-  "version": "0.2.0",
-  "date": "2026-12-16",
+  "version": "0.4.0",
+  "date": "2026-12-18",
   "notes": [
-    "Scegli ogni quanto guardare su Vinted: ogni 5, 15, 30 o 60 minuti, o un numero tuo da 5 a 240.",
-    "Vale per tutte le ricerche o solo per una, dentro le ore che scegli.",
-    "Vedi subito quante letture fa al giorno, e un avviso se guardi molto spesso.",
-    "Con giri fitti le email restano raccolte, al massimo una all'ora. Telegram e browser restano immediati."
+    "eBay funziona senza collegare niente: Scoutly legge la pagina pubblica dei risultati, come per Vinted. Le chiavi ufficiali diventano facoltative.",
+    "Wallapop come link pronto da aprire, anche nel riepilogo del giorno. Subito resta con gli avvisi email; Gmail si collega anche in sola lettura.",
+    "Regole per ogni marketplace: prezzo, dove cercare, ogni quanto e avvisi diversi per Vinted, eBay e gli altri.",
+    "Cerca nel titolo, nella descrizione o in entrambi; parole alternative, frase esatta, errori di battitura e traduzioni a scelta.",
+    "Ricerche: modifica, duplica, gruppi, azioni su più ricerche insieme e storico delle modifiche. Si può partire dal link di un annuncio.",
+    "Annunci: priorità alta, media o bassa, ignora, acquistato, etichette, storico e confronto dei prezzi, «non più disponibile».",
+    "Alert: ricerca in tutti gli annunci con filtri e ordine, ed esportazione in CSV o Excel.",
+    "Avvisi spenti per una ricerca o un marketplace, pausa fino a 30 giorni e riepilogo del giorno.",
+    "Dashboard e Impostazioni mostrano lo stato di ogni marketplace."
   ]
 }

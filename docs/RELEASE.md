@@ -37,7 +37,17 @@ Chiede dominio, la tua email e i due codici di Google. Alla fine **salva il file
 
 Se risponde che ha rifiutato, non insistere: il posto giusto è un computer di casa sempre acceso.
 
-**6. Telegram e posta.** Entra nella pagina con la tua email: in **Impostazioni > Gestione** ci sono i passi per il bot e per il Gmail dedicato.
+**6. Telegram e posta.** Entra nella pagina con la tua email: in **Impostazioni > Gestione** ci sono i passi per il bot e per il Gmail dedicato. Se la macchina non può spedire email (per esempio Railway gratuito, che blocca SMTP), Scoutly prova prima la lettura: se funziona, Gmail si collega in **sola lettura** e serve solo per gli avvisi di Subito. Con le variabili del server si dichiara con `GMAIL_SOLO_LETTURA=si`.
+
+**6b. eBay.** Senza fare niente, Scoutly legge le pagine pubbliche dei risultati di eBay, come per Vinted. Prima di attivare le ricerche, prova da quella macchina: `./deploy/prova-ebay.sh terrorscape max 60`, oppure `npm run prova:ebay -- terrorscape max 60`. Se dice che eBay rifiuta, non insistere: con le chiavi ufficiali, qui sotto, eBay si legge in modo permesso.
+
+*Chiavi ufficiali (facoltative).* Serve un account gratuito su [developer.ebay.com](https://developer.ebay.com) (l'approvazione richiede circa un giorno lavorativo).
+1. In **Impostazioni > Gestione > eBay** premi «Genera» e «Salva solo il codice» (oppure metti il codice in `EBAY_TOKEN_VERIFICA`: 32-80 caratteri, lettere, numeri, `_` e `-`).
+2. Sul portale di eBay, accanto al keyset **Production**, apri «Alerts & Notifications» e scegli «Marketplace account deletion»: la tua email, l'indirizzo `https://DOMINIO/api/ebay/notifiche` e lo stesso codice. Al salvataggio eBay manda una prova e Scoutly risponde da solo; con «Send Test Notification» Scoutly risponde 204. eBay chiede questa iscrizione a tutte le applicazioni.
+3. Copia **App ID** e **Cert ID** di produzione e premi «Prova e salva le chiavi» (oppure `EBAY_CLIENT_ID` ed `EBAY_CLIENT_SECRET`).
+4. In **Impostazioni > Marketplace** eBay deve risultare «Attivo»; poi fai l'anteprima di una ricerca con eBay.
+
+Con le chiavi il limite di eBay è 5.000 chiamate al giorno; Scoutly ne fa al massimo 1.000 (`EBAY_CHIAMATE_GIORNO`, fino a 5.000). Se eBay rifiuta le chiavi compare «Accesso da rifare» e si ferma solo eBay.
 
 **7. Aggiornamenti automatici.** Sulla macchina crea una chiave solo per GitHub:
 
@@ -70,6 +80,8 @@ Senza segreti i workflow lo dicono e vanno avanti.
 3. Il workflow **Release** controlla il tag, rifà le prove, allega `Scoutly_GitHub.zip`, aggiorna il server e annuncia su Discord. Se la versione nuova non risponde, il server rimette quella di prima.
 
 A casa: estrai lo zip nuovo sopra la cartella vecchia e riapri `Avvia-Scoutly`. I dati sono in `dati/` e restano.
+
+Su Railway: caricati i file sul ramo principale, Railway ricostruisce da solo. Le migrazioni partono all'avvio (nei registri «Scoutly x.y.z è pronto»); `https://DOMINIO/salute` dice la versione.
 
 La versione si scrive in `version.json`, in `package.json` e nel CHANGELOG: `npm run check` si ferma se non coincidono.
 

@@ -20,8 +20,10 @@ export type Config = {
   contatto: string | null;
   google: { id: string; segreto: string; emittente: string } | null;
   telegram: { token: string | null; api: string; spazioMs: { chat: number; gruppo: number } };
-  gmail: { indirizzo: string | null; password: string | null; smtp: { host: string; porta: number; tls: boolean }; imap: { host: string; porta: number; tls: boolean } };
-  vinted: { intervalloSec: number; pagineGiorno: number; attesaMs: number; base: string | null };
+  gmail: { indirizzo: string | null; password: string | null; soloLettura: boolean; smtp: { host: string; porta: number; tls: boolean }; imap: { host: string; porta: number; tls: boolean } };
+  vinted: { intervalloSec: number; pagineGiorno: number; dettagliGiorno: number; dettagliGiro: number; attesaMs: number; base: string | null };
+  /** Chiavi dall'ambiente; se mancano, quelle scritte dal gestore in Impostazioni. */
+  ebay: { id: string | null; segreto: string | null; tokenVerifica: string | null; base: string; sito: string | null; intervalloSec: number; chiamateGiorno: number; dettagliGiorno: number; dettagliGiro: number; attesaMs: number };
 };
 
 type Ambiente = Record<string, string | undefined>;
@@ -76,14 +78,32 @@ export async function leggiConfig(env: Ambiente = process.env): Promise<Config> 
       spazioMs: prova ? { chat: 0, gruppo: 0 } : { chat: 1100, gruppo: 3100 } },
     gmail: {
       indirizzo: pulito('GMAIL_INDIRIZZO'), password: pulito('GMAIL_PASSWORD')?.replace(/\s+/g, '') ?? null,
+      // Dove il server non può spedire (Railway gratuito blocca SMTP): la casella serve solo per leggere gli avvisi di Subito.
+      soloLettura: /^(?:si|sì|1|true)$/i.test(pulito('GMAIL_SOLO_LETTURA') ?? ''),
       smtp: posta(finto('SMTP_FINTO'), 465, 'smtp.gmail.com'), imap: posta(finto('IMAP_FINTO'), 993, 'imap.gmail.com'),
     },
     vinted: {
       // Meno di 20 secondi tra una pagina e l'altra non è un ritmo prudente: il minimo si abbassa solo nei test.
       intervalloSec: numero(env.VINTED_INTERVALLO_SEC, 30, prova ? 0 : 20, 3600),
       pagineGiorno: numero(env.VINTED_PAGINE_GIORNO, 1000, 1, 1000),
+      // Pagine dei singoli annunci (descrizioni, disponibilità dei preferiti): fanno parte delle pagine del giorno, con un tetto loro.
+      dettagliGiorno: numero(env.VINTED_DETTAGLI_GIORNO, 150, 0, 300),
+      dettagliGiro: numero(env.VINTED_DETTAGLI_GIRO, 4, 0, 10),
       attesaMs: prova ? numero(env.VINTED_ATTESA_MS, 25_000, 10, 60_000) : 25_000,
       base: finto('VINTED_FINTO'),
+    },
+    ebay: {
+      id: pulito('EBAY_CLIENT_ID'), segreto: pulito('EBAY_CLIENT_SECRET'), tokenVerifica: pulito('EBAY_TOKEN_VERIFICA'),
+      base: finto('EBAY_FINTO') ?? 'https://api.ebay.com',
+      // Senza chiavi si leggono le pagine del sito (nei test, il server finto).
+      sito: finto('EBAY_FINTO'),
+      // Le pagine del sito si leggono con il ritmo prudente di Vinted: almeno 20 secondi, il minimo si abbassa solo nei test.
+      intervalloSec: numero(env.EBAY_INTERVALLO_SEC, 30, prova ? 0 : 20, 3600),
+      // Al massimo 1.000 al giorno come Vinted; con le chiavi eBay ne concede 5.000.
+      chiamateGiorno: numero(env.EBAY_CHIAMATE_GIORNO, 1000, 1, 5000),
+      dettagliGiorno: numero(env.EBAY_DETTAGLI_GIORNO, 150, 0, 1000),
+      dettagliGiro: numero(env.EBAY_DETTAGLI_GIRO, 4, 0, 10),
+      attesaMs: prova ? numero(env.EBAY_ATTESA_MS, 20_000, 10, 60_000) : 20_000,
     },
   };
 }

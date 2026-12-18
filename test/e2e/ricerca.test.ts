@@ -157,7 +157,7 @@ describe('Una ricerca dall\'inizio alla fine', () => {
     await pagina.getByRole('button', { name: 'Pausa' }).waitFor();
     await pagina.getByRole('button', { name: 'Modifica' }).click();
     const f = pagina.getByRole('dialog', { name: 'Modifica la ricerca' });
-    assert.deepEqual(await f.locator('.altre .parola').allTextContents(), ['espansione', 'artbook']);
+    assert.deepEqual(await f.locator('.campo', { hasText: 'Parole da escludere' }).locator('.parola').allTextContents(), ['espansione', 'artbook']);
     await f.getByLabel('Prezzo massimo').fill('45,50');
     await f.getByText('Alle 8:00, 13:00, 18:00 e 22:00.').waitFor();
     await f.getByLabel('Ogni quanto').selectOption({ label: 'Personalizza…' });
@@ -167,7 +167,8 @@ describe('Una ricerca dall\'inizio alla fine', () => {
     await f.getByText('Ogni 10 minuti, dalle 8:00 alle 8:50').waitFor();
     await foto(pagina, 'modulo-intervallo');
     await f.getByRole('button', { name: 'Salva senza anteprima' }).click();
-    await pagina.getByText('fino a 45,50 €').waitFor();
+    await f.waitFor({ state: 'detached' });
+    await pagina.locator('.mercato-ricerca').getByText('fino a 45,50 €').waitFor();
     await pagina.getByText('Ogni 10 minuti, dalle 8:00 alle 8:50').waitFor();
     assert.deepEqual(await p.db.uno('select intervallo, orari from ricerche'), { intervallo: 10, orari: null });
     await pagina.getByRole('button', { name: 'Elimina' }).click();
