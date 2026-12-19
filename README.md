@@ -1,6 +1,6 @@
 # Scoutly
 
-Dici una volta cosa cerchi e quanto vuoi spendere. Scoutly guarda su Vinted, eBay e Subito negli orari che scegli, ti prepara la ricerca su Wallapop e ti scrive quando esce l'annuncio giusto: su Telegram, via email o con una notifica del browser.
+Dici una volta cosa cerchi e quanto vuoi spendere. Scoutly guarda su Vinted, eBay e Subito negli orari che scegli, legge i gruppi Telegram dove si vende quello che cerchi, ti prepara la ricerca su Wallapop e ti scrive quando esce l'annuncio giusto: su Telegram, via email o con una notifica del browser.
 
 ![La dashboard, con annunci di prova](docs/img/dashboard.png)
 
@@ -14,8 +14,9 @@ Versione attuale e novità: [CHANGELOG.md](CHANGELOG.md). Repository privato, pa
 - **Anteprima prima di attivare:** vedi quali annunci ti avrebbe segnalato e quali no, con il motivo e il conto per marketplace.
 - **Capisce i titoli:** nomi in più lingue, errori di scrittura, scatole vuote, ricambi, accessori, espansioni, chi cerca invece di vendere.
 - **Avvisa dove vuoi,** con la priorità: Telegram, gruppi Telegram, quanti indirizzi email vuoi (ognuno confermato), browser. Pausa fino a 30 giorni e riepilogo del giorno.
+- **Avvisi urgenti** per le cose da non perdere: per ogni ricerca scegli quando (ogni annuncio, certe parole, sotto un prezzo, a prezzo basso) e quante volte ripeterli. Passano il silenzio e la pausa, vanno prima degli altri e smettono appena li vedi.
 - **«Non c'entra»** sotto ogni avviso: propone la parola da escludere e la ricerca impara.
-- **Ordine:** gruppi, azioni su più ricerche insieme, storico delle modifiche, etichette, ignorati, acquistati, ricerca in tutti gli annunci, esportazione CSV ed Excel.
+- **Ordine:** le ricerche si spostano su e giù («Riordina»), gruppi, azioni su più ricerche insieme, storico delle modifiche, etichette, ignorati, acquistati, ricerca in tutti gli annunci, esportazione CSV ed Excel.
 
 Non compra, non scrive a chi vende, non conserva niente su chi vende.
 
@@ -25,7 +26,8 @@ Non compra, non scrive a chi vende, non conserva niente su chi vende.
 | --- | --- | --- | --- |
 | **Vinted** | Legge le pagine pubbliche dei risultati | Niente | Al massimo 1.000 letture al giorno; la descrizione si legge aprendo l'annuncio (150 al giorno) |
 | **eBay** | Legge le pagine pubbliche dei risultati, come Vinted; con le chiavi facoltative usa l'interfaccia ufficiale | Niente | Al massimo 1.000 letture al giorno; niente statistiche né esportazioni sugli annunci di eBay |
-| **Subito** | Legge le pagine pubbliche dei risultati, come Vinted; gli avvisi email inoltrati sono facoltativi | Niente | Al massimo 1.000 letture al giorno; una pagina di risultati per ricerca (le altre le chiude il suo robots.txt) |
+| **Subito** | Legge le pagine pubbliche dei risultati, come Vinted; gli avvisi email inoltrati sono facoltativi | Niente | Al massimo 1.000 letture al giorno; una pagina di risultati per ricerca (le altre le chiude il suo robots.txt). Da alcuni server Subito rifiuta le pagine: lì servono gli avvisi email |
+| **Telegram** | Legge con il tuo account i gruppi e i canali che scegli | Il tuo account Telegram; chi gestisce Scoutly registra una volta un'app | Solo i messaggi che arrivano dopo; titolo e prezzo letti dal testo, senza foto |
 | **Wallapop** | Solo link: prepara la ricerca, la apri tu | Niente | Scoutly non legge Wallapop |
 
 In **Impostazioni > Marketplace** vedi lo stato di ognuno e quando ha guardato l'ultima volta. Se uno si ferma, gli altri vanno avanti.
@@ -72,9 +74,19 @@ Sul server puoi anche usare le variabili `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` 
 
 ## Avvisi email di Subito (facoltativi)
 
-Subito non ha bisogno di niente: Scoutly legge da solo la pagina dei risultati. Se vuoi, puoi anche inoltrargli gli avvisi delle ricerche salvate su Subito: in **Impostazioni > Marketplace** trovi il tuo indirizzo personale e quattro passi (salvi la ricerca su Subito, fai un filtro in Gmail che inoltra quegli avvisi, confermi il codice che compare nella pagina). Lo stesso annuncio arrivato due volte resta uno solo.
+Subito di solito non ha bisogno di niente: Scoutly legge da solo la pagina dei risultati. Se dal tuo server Subito rifiuta le pagine, o se vuoi, puoi inoltrargli gli avvisi delle ricerche salvate su Subito: in **Impostazioni > Marketplace** trovi il tuo indirizzo personale e i passi (salvi la ricerca su Subito con «Avvisami via email», aggiungi l'indirizzo in Gmail e apri il link di conferma che compare nella pagina, fai un filtro per `noreply@email.subito.it`). Lo stesso annuncio arrivato due volte resta uno solo.
 
 La forma delle email di Subito non è ancora stata vista dal vero: se compare «Email di Subito che non so leggere», copia il report e segnalalo.
+
+## Gruppi Telegram (facoltativi)
+
+Per i gruppi e i canali dove si vende quello che cerchi, anche privati, purché tu ci sia dentro.
+
+1. Chi gestisce Scoutly registra una volta un'app su my.telegram.org e la scrive in **Impostazioni > Gestione** ([RELEASE.md](docs/RELEASE.md), passo 6d).
+2. In **Impostazioni > Marketplace > Gruppi Telegram** scrivi il tuo numero, il codice che arriva nell'app Telegram ed eventualmente la password della verifica in due passaggi.
+3. Scegli i gruppi, poi «Cerca nei gruppi con tutte le ricerche attive» (o aggiungi Telegram a una ricerca quando la modifichi).
+
+Scoutly legge solo i messaggi nuovi, ogni 2 minuti, e tiene solo quelli che corrispondono a una ricerca: «Cerco…» e le chiacchiere senza prezzo non contano, una lista con un prezzo per riga diventa un annuncio per riga. Non scrive e non apre le chat private. «Scollega» chiude l'accesso anche su Telegram.
 
 ## Quando qualcosa non va
 
@@ -85,6 +97,9 @@ La forma delle email di Subito non è ancora stata vista dal vero: se compare «
 | «Non sta guardando» | Il lavoro in sottofondo è fermo | A casa: chiudi e riapri Scoutly. Sul server: `./deploy/scoutly.sh stato` |
 | eBay o Subito fermo fino a domani | Ha rifiutato le letture (403, 429 o verifica) | Niente: riprende da solo. Non insistere: se succede ogni giorno, da quel server non si legge. Per eBay ci sono le chiavi ufficiali: salvate in **Gestione > eBay**, riparte subito |
 | eBay «Accesso da rifare» | Con le chiavi: eBay non le accetta | **Gestione > eBay**: controlla che siano di produzione, poi «Riprendi adesso» |
+| Subito «Legge gli avvisi email · le pagine le rifiuta questo server» | Le pagine no, le email inoltrate sì | Niente: gli avvisi arrivano dalle email. Scoutly riprova le pagine una volta al giorno |
+| Telegram «Accesso da rifare» | Telegram ha chiuso l'accesso di Scoutly (per esempio da Dispositivi) | **Impostazioni > Marketplace > Gruppi Telegram**: entra di nuovo. I gruppi restano e si riparte da dove eri |
+| «Questo gruppo non si può più leggere» | Sei uscito dal gruppo, o è stato chiuso | Toglilo con «Cambia i gruppi» |
 | Gmail «solo lettura» | Il server non può spedire email (su Railway i piani gratuiti bloccano SMTP) | Gli inoltri di Subito funzionano lo stesso; per gli avvisi usa Telegram o il browser |
 | «Qualcuno potrebbe essermi sfuggito» | Escono più annunci di quanti ne stanno in una pagina | Guarda più spesso o rendi la ricerca più precisa |
 | Su Brave le notifiche non partono | Brave tiene spento il servizio di Google per i messaggi push | Impostazioni di Brave, Privacy e sicurezza: accendilo e riprova |

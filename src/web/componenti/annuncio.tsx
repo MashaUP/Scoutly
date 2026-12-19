@@ -76,6 +76,7 @@ export function Stati({ t }: { t: Trovato }) {
   return (
     <p className="stati">
       <MarchioMercato fonte={t.fonte} piccolo />
+      {t.urgente && t.esito === 'avviso' && <span className="chip chip-urgente">🚨 Urgente</span>}
       {t.priorita && t.esito !== 'scartato' && <span className={`chip chip-priorita-${t.priorita}`} title={NOME_PRIORITA[t.priorita]}>{SEGNO_PRIORITA[t.priorita]}</span>}
       {t.acquistato && <span className="chip chip-bene"><PackageCheck size={13} aria-hidden="true" />Acquistato</span>}
       {t.ignorato && <span className="chip"><Ban size={13} aria-hidden="true" />Ignorato</span>}

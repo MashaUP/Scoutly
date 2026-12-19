@@ -6,13 +6,14 @@ import { aggiornaSpec } from '../../condiviso/spec.ts';
 import { interpreta } from '../../condiviso/frase.ts';
 import { euro } from '../../condiviso/prezzi.ts';
 import { titoloDi } from '../../condiviso/richieste.ts';
-import type { AnnuncioLetto, Fonte, Spec } from '../../condiviso/tipi.ts';
+import { NOME_FONTE, type AnnuncioLetto, type Fonte, type Spec } from '../../condiviso/tipi.ts';
 import { annota, leggiImpostazione, scriviImpostazione, type Contesto } from '../contesto.ts';
 import { escludiParola, nonCentra, salva } from '../motore/azioni.ts';
 import { attesa } from '../motore/lettore.ts';
 import { ErroreRichiesta, cambiaStato, chiediAnteprima, controllaSpec, salvaRicerca } from '../motore/ricerche.ts';
 import type { PaginaSalvata } from '../motore/valuta.ts';
 import { usaCodice } from './canali.ts';
+import { staccaFissati } from './coda.ts';
 import { h } from './modelli.ts';
 import { ErroreTelegram, manda, modifica, taceFino, telegram, type Pulsante } from './telegram.ts';
 
@@ -168,8 +169,8 @@ async function pulsante(ctx: Contesto, q: NonNullable<Aggiornamento['callback_qu
   const chat = String(m.chat.id);
   const tastiera = (p: Pulsante[][]): Promise<unknown> => telegram(ctx, 'editMessageReplyMarkup', { chat_id: chat, message_id: m.message_id, reply_markup: { inline_keyboard: p } }).catch(() => {});
   const apri = async (): Promise<Pulsante[]> => {
-    const a = await ctx.db.uno<{ url: string }>('select a.url from riscontri r join annunci a on a.id = r.annuncio_id where r.id = $1', [id]);
-    return a?.url ? [{ text: 'Apri su Vinted', url: a.url }] : [];
+    const a = await ctx.db.uno<{ url: string; fonte: Fonte }>('select a.url, a.fonte from riscontri r join annunci a on a.id = r.annuncio_id where r.id = $1', [id]);
+    return a?.url ? [{ text: `Apri su ${NOME_FONTE[a.fonte]}`, url: a.url }] : [];
   };
   switch (azione) {
     case 'att': {
@@ -189,6 +190,13 @@ async function pulsante(ctx: Contesto, q: NonNullable<Aggiornamento['callback_qu
       await cambiaStato(ctx, io.utenteId, id!, azione === 'pa' ? 'pausa' : 'attiva');
       await rispondi(ctx, q.id, azione === 'pa' ? 'In pausa' : 'Riattivata');
       await elenca(ctx, io, chat, m.message_id);
+      return;
+    case 'vis':
+      // Visto da Telegram: l'urgente smette di ripetersi e si stacca dalla cima della chat.
+      await ctx.db.q('update riscontri set visto_il = coalesce(visto_il, $3) where annuncio_id = (select annuncio_id from riscontri where id = $1) and utente_id = $2', [id, io.utenteId, ctx.ora()]);
+      await rispondi(ctx, q.id, 'Visto: non te lo ripeto');
+      await tastiera([await apri(), [{ text: '✓ Visto', callback_data: 'ok' }, { text: '☆ Salva', callback_data: `sal:${id}` }, { text: 'Non c\'entra', callback_data: `nc:${id}` }]]);
+      await staccaFissati(ctx);
       return;
     case 'sal':
       await salva(ctx, io.utenteId, id!, true);

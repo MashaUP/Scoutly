@@ -2,6 +2,8 @@
 
 import { euro } from './prezzi.ts';
 import { blocchi, nomeIntervallo } from './orari.ts';
+import { pulisciUrgenza } from './spec.ts';
+import { descriviUrgenza } from './urgenza.ts';
 import { CONDIZIONI, FONTI, NOME_AMBITO, NOME_FONTE, type Fonte, type Mercato, type Spec } from './tipi.ts';
 
 export type Fotografia = { titolo: string; spec: Spec; orari: number[] | null; intervallo: number | null };
@@ -64,5 +66,9 @@ export function cosaCambia(a: Fotografia, b: Fotografia): string[] {
   const fasce = (o: number[]): string => blocchi(o).map((x) => (x.ore >= 24 ? 'tutto il giorno' : `${x.da}:00–${(x.da + x.ore) % 24}:00`)).join(', ');
   if (JSON.stringify(a.orari) !== JSON.stringify(b.orari)) fuori.push(b.orari ? `Orari: ${fasce(b.orari)}` : 'Orari: come le altre ricerche');
   if (a.intervallo !== b.intervallo) fuori.push(b.intervallo ? `Controllo: ${nomeIntervallo(b.intervallo)}` : 'Controllo: come le altre ricerche');
+  // Le ricerche di prima della 0.6.0 non hanno l'urgenza: vale come spenta.
+  const ua = descriviUrgenza(pulisciUrgenza(s.urgenza));
+  const ub = descriviUrgenza(pulisciUrgenza(t.urgenza));
+  if (ua !== ub) fuori.push(ub ?? 'Urgenza: spenta');
   return fuori;
 }

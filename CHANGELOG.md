@@ -1,5 +1,33 @@
 # Novità
 
+## 0.6.0 (19 dicembre 2026)
+
+Funzioni nuove, compatibili (MINOR). Migrazione 004: aggiunge colonne con valori di serie e tabelle nuove, non cambia i dati che ci sono. Chiavi, codici, canali, posta, ricerche e preferiti restano: c'è un test che parte da un database della 0.5.0 e li confronta riga per riga. Su Railway non va toccato niente: stesso database, stessa `SCOUTLY_CHIAVE`.
+
+- **Gruppi Telegram.** In «Impostazioni › Marketplace › Gruppi Telegram» colleghi il tuo account (numero, codice dall'app Telegram, eventuale password della verifica in due passaggi) e scegli i gruppi e i canali, anche privati purché tu ci sia. Scoutly li legge ogni 2 minuti con le ricerche che hanno Telegram tra i marketplace («Cerca nei gruppi con tutte le ricerche attive» lo aggiunge a tutte, con la riga nella storia). Solo i messaggi che arrivano dopo la scelta: niente raffica per quelli vecchi.
+  - Dai messaggi: salta «cerco» e «compro»; nei gruppi vuole un segno di vendita (prezzo in euro, «vendo», «spedizione»…), nei canali no; una lista con un prezzo per riga diventa un annuncio per riga; spedizione e totale non sono giochi. Il link porta al messaggio (`t.me/…`); i gruppi piccoli non hanno link ai messaggi e aprono la chat.
+  - Si salva solo quello che corrisponde a una ricerca (testo e link, niente autore). Il numero di telefono e la password non si salvano; l'accesso sì, cifrato. «Scollega» lo chiude anche su Telegram, e così «Cancella il mio account».
+  - Accesso chiuso da Telegram: «Accesso da rifare», i gruppi restano e si riparte da dove ci si era fermati. Telegram chiede di aspettare: si aspetta. Un gruppo da cui sei uscito: errore suo, gli altri continuano.
+  - Serve un'app registrata una volta da chi gestisce Scoutly su my.telegram.org: «Gestione › App Telegram per i gruppi», oppure `TELEGRAM_APP_ID` e `TELEGRAM_APP_HASH` (`docs/RELEASE.md`, passo 6d). Ritmo: `TELEGRAM_GRUPPI_OGNI_SEC` (di serie 120, minimo 60).
+  - **Dipendenza nuova dichiarata (G8):** `teleproto` 1.237.0, licenza MIT, 11 pacchetti, circa 8 MB, versione bloccata. È il seguito mantenuto di GramJS: GramJS (`telegram`) è archiviata dai suoi autori da luglio 2026, con l'ultima versione di febbraio 2025, e rimanda a teleproto. Si carica solo se l'app Telegram è registrata; `npm run check` vieta di usarla fuori da `src/server/fonti/telegram-gruppi.ts`. Rischio: progetto giovane, un solo autore.
+- **Avvisi urgenti.** Nel modulo della ricerca, «Avvisi urgenti»: ogni annuncio, oppure solo se contiene certe parole, costa al massimo una cifra o è a prezzo basso (sotto il 75% della mediana degli ultimi 60 giorni, mai eBay); servono tutte le condizioni o ne basta una; da 1 a 10 invii, ogni 1-60 minuti.
+  - Passano le ore di silenzio e la pausa degli avvisi, vanno prima degli altri e da soli, e si ripetono finché non li vedi: aprirli in Scoutly, «👀 Visto» in Telegram, «Salva» o «Non c'entra» li fermano.
+  - Come si vedono: 🚨 e «URGENTE (1 di 3)» in testa; su Telegram il primo messaggio si fissa in cima alla chat e si stacca quando l'hai visto (o dopo 3 giorni); email subito e da sola, oggetto «🚨 URGENTE»; notifica del browser che resta sullo schermo e vibra, con priorità alta; nella pagina 🚨 nel titolo della scheda del browser, una fascia «Guardali», l'etichetta «🚨 Urgente» e la scheda «Urgenti» negli Alert.
+  - Le email non si ripetono: una sola, subito.
+- **Ricerche in ordine.** «Riordina» nella pagina Ricerche: frecce su e giù per ogni ricerca, anche con la tastiera, dentro il suo gruppo. Le ricerche nuove vanno in cima. Chi aggiorna trova le attive prima, dalla più recente.
+- **Subito con le email quando le pagine sono rifiutate.** Se il server non può leggere le pagine ma gli avvisi email arrivano, la riga di Subito dice «Legge gli avvisi email… · le pagine le rifiuta questo server» ed è «Attivo»; la guida alle email diventa «Consigliato».
+- **Il report** dice anche lo stato di eBay (accesso, chiavi, codice di verifica: sì o no), di Subito (pagine e posta) e dei gruppi Telegram (quanti, mai nomi o numeri).
+
+**Corretto: il codice di verifica di eBay spariva appena salvato.** Sintomo: dopo «Salva solo il codice» la pagina diceva solo «Il codice di verifica è già salvato», senza modo di rivederlo o copiarlo per il portale di eBay. Causa: la pagina cancellava il codice al salvataggio, e il server, giustamente, non lo rimanda. Correzione: il codice resta visibile con «Copia il codice» finché resti nella pagina; dopo, «Cambia il codice» ne crea uno nuovo da salvare e da mettere anche su eBay. Il test end-to-end falliva sulla 0.5.0 e passa ora.
+
+**Corretto: la conferma dell'inoltro di Gmail non compariva.** Sintomo: nel riquadro degli avvisi email di Subito il passo 4 restava in attesa del codice. Causa: Gmail ora manda un link di conferma invece di un codice, e Scoutly cercava solo il codice. Correzione: se la lettera contiene un link di Gmail (solo `mail.google.com` o `mail-settings.google.com`), la pagina mostra «Apri il link di conferma». Test end-to-end: falliva sulla 0.5.0, passa ora. La forma del link è dedotta.
+
+**Corretto: il report non diceva niente di eBay e Subito.** Sintomo: «Copia il report» mostrava solo Vinted. Causa: il report aveva una voce sola, per Vinted; eBay e Subito sono arrivati dopo e non erano stati aggiunti. Correzione: una voce per ogni marketplace letto. Test d'integrazione: falliva sulla 0.5.0, passa ora.
+
+**Corretto: «Apri su Vinted» su ogni annuncio dopo «Salva» in Telegram.** Sintomo: su un avviso di eBay o Subito, premendo «☆ Salva» o «Non c'entra», il primo pulsante diventava «Apri su Vinted» (il link restava giusto). Causa: il bot ridisegnava i pulsanti con una scritta fissa, rimasta da quando c'era solo Vinted. Correzione: usa il nome del marketplace dell'annuncio. Test d'integrazione: falliva sulla 0.5.0, passa ora.
+
+**Non provato sul vero:** l'accesso a Telegram e la lettura dei gruppi con un account vero (la libreria non ha mai parlato con Telegram: tutto il resto è provato con un Telegram finto); la forma dei messaggi di vendita nei gruppi (dedotta); il link di conferma di Gmail (dedotto); notifica fissata, vibrazione e priorità alta su telefoni veri.
+
 ## 0.5.0 (19 dicembre 2026)
 
 Funzione nuova, compatibile (MINOR). Nessuna migrazione nuova.

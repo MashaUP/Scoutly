@@ -9,12 +9,13 @@ import { aggiorna, api, useDati } from '../rete.ts';
 import type { Gruppo, Io, Ricerca, Trovato } from '../tipi.ts';
 
 const VISTE = [
-  { id: 'nuovi', nome: 'Nuovi' }, { id: 'avvisi', nome: 'Tutti' }, { id: 'controllare', nome: 'Da controllare' }, { id: 'scartati', nome: 'Scartati' },
+  { id: 'nuovi', nome: 'Nuovi' }, { id: 'urgenti', nome: '🚨 Urgenti' }, { id: 'avvisi', nome: 'Tutti' }, { id: 'controllare', nome: 'Da controllare' }, { id: 'scartati', nome: 'Scartati' },
   { id: 'ignorati', nome: 'Ignorati' }, { id: 'acquistati', nome: 'Acquistati' },
 ] as const;
 type Vista = (typeof VISTE)[number]['id'];
 const VUOTO: Record<Vista, [string, string]> = {
   nuovi: ['Hai visto tutto', 'Quando esce qualcosa lo trovi qui, e dove hai scelto di farti avvisare.'],
+  urgenti: ['Nessun urgente da guardare', 'Gli annunci urgenti delle tue ricerche restano qui finché non li apri.'],
   avvisi: ['Ancora nessun alert', 'Qui restano tutti gli annunci giusti trovati dalle tue ricerche.'],
   controllare: ['Niente da controllare', 'Gli annunci su cui ho un dubbio finiscono qui, senza avviso.'],
   scartati: ['Niente di scartato', 'Gli annunci scartati restano qui sette giorni, con il motivo.'],
@@ -49,7 +50,8 @@ export function Alert({ io, apri }: { io: Io; apri: (t: Trovato) => void }) {
         {io.nuovi > 0 && <Bottone icona={CheckCheck} carica={occupato === 'visti'} onClick={() => void fai('visti', async () => { await api('/trovati/visti', 'POST', {}); aggiorna('/trovati', '/io', '/dashboard'); })}>Segna tutti come visti</Bottone>}
       </Testata>
       <div className="filtri">
-        <Linguette nome="Quali annunci" voci={VISTE.map((v) => ({ ...v, ...(v.id === 'nuovi' && io.nuovi ? { numero: io.nuovi } : {}) }))} scelta={vista} cambia={(v) => metti('vista', v === 'avvisi' ? null : v)} />
+        {/* La linguetta degli urgenti c'è solo quando serve. */}
+        <Linguette nome="Quali annunci" voci={VISTE.filter((v) => v.id !== 'urgenti' || io.urgenti > 0 || vista === 'urgenti').map((v) => ({ ...v, ...(v.id === 'nuovi' && io.nuovi ? { numero: io.nuovi } : v.id === 'urgenti' && io.urgenti ? { numero: io.urgenti } : {}) }))} scelta={vista} cambia={(v) => metti('vista', v === 'avvisi' ? null : v)} />
       </div>
       <div className="filtri filtri-cerca">
         <span className="cerca-piccolo"><Search size={17} aria-hidden="true" /><Testo type="search" aria-label="Cerca nei titoli" placeholder="Cerca nei titoli" value={testo} onChange={(e) => scrivi(e.target.value)} /></span>

@@ -3,7 +3,7 @@
 import { nomiDi } from '../../condiviso/confronto.ts';
 import { INTERVALLO, intervalloValido, lettureAlGiorno, prossimaFascia } from '../../condiviso/orari.ts';
 import { cosaCambia } from '../../condiviso/modifiche.ts';
-import { aggiornaSpec, prezzoValido, specPer } from '../../condiviso/spec.ts';
+import { LIMITI_URGENZA, aggiornaSpec, prezzoValido, specPer } from '../../condiviso/spec.ts';
 import { CONDIZIONI, FONTI, NOME_FONTE, type Fonte, type Spec } from '../../condiviso/tipi.ts';
 import { connettore } from '../fonti/connettori.ts';
 import { richiesteDi, titoloDi } from '../../condiviso/richieste.ts';
@@ -37,7 +37,14 @@ export function controllaSpec(grezza: unknown): Spec {
     prezzo(m.prezzoA, ` di ${NOME_FONTE[f]}`);
     if (m.intervallo !== undefined && m.intervallo !== null && !intervalloValido(m.intervallo)) throw new ErroreRichiesta(`L'intervallo di ${NOME_FONTE[f]} va da ${INTERVALLO.minimo} a ${INTERVALLO.massimo} minuti.`);
   }
+  const urg = (g.urgenza && typeof g.urgenza === 'object' ? g.urgenza : {}) as Record<string, unknown>;
+  prezzo(urg.prezzoSotto, ' dell\'urgenza');
+  for (const [k, [da, a], nome] of [['volte', LIMITI_URGENZA.volte, 'Le volte dell\'avviso urgente'], ['ogniMin', LIMITI_URGENZA.ogniMin, 'I minuti tra un avviso urgente e l\'altro']] as const) {
+    if (urg[k] !== undefined && !(Number.isInteger(urg[k]) && (urg[k] as number) >= da && (urg[k] as number) <= a)) throw new ErroreRichiesta(`${nome} vanno da ${da} a ${a}.`);
+  }
   const spec = aggiornaSpec({ ...g, link: null });
+  const u = spec.urgenza;
+  if (u.attiva && !u.sempre && !u.parole.length && u.prezzoSotto === null && !u.prezzoBasso) throw new ErroreRichiesta('Per gli avvisi urgenti scegli almeno una condizione, oppure «Ogni annuncio».');
   if (typeof g.link === 'string' && g.link.trim()) {
     const l = leggiLinkVinted(g.link);
     if (!l.ok) throw new ErroreRichiesta(l.motivo);
@@ -187,7 +194,9 @@ export async function salvaRicerca(ctx: Contesto, utenteId: string, dati: DatiRi
       if (dati.notifiche !== undefined && dati.notifiche !== vecchia.notifiche) cosa.push(dati.notifiche ? 'Avvisi: accesi' : 'Avvisi: spenti');
       await annotaModifica(t, ricercaId, cosa, ora);
     } else {
-      ricercaId = (await t.uno<{ id: string }>(`insert into ricerche (utente_id, titolo, spec, orari, scade_il, creata_il, modificata_il, intervallo, gruppo_id, notifiche, stato) values ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10) returning id`,
+      // Le nuove vanno in cima alla pagina Ricerche; poi l'ordine lo decide la persona.
+      ricercaId = (await t.uno<{ id: string }>(`insert into ricerche (utente_id, titolo, spec, orari, scade_il, creata_il, modificata_il, intervallo, gruppo_id, notifiche, stato, ordine)
+        values ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10, (select coalesce(min(ordine), 1) - 1 from ricerche where utente_id = $1)) returning id`,
         [utenteId, titolo, JSON.stringify(spec), dati.orari ?? null, dati.scadeIl ?? null, ora, dati.intervallo ?? null, gruppo?.id ?? null, dati.notifiche ?? true, dati.stato ?? 'attiva']))!.id;
       await annotaModifica(t, ricercaId, [dati.nota ?? 'Creata'], ora);
     }
@@ -315,6 +324,18 @@ export async function duplicaRicerca(ctx: Contesto, utenteId: string, id: string
   return salvaRicerca(ctx, utenteId, {
     spec: aggiornaSpec(r.spec), titolo: `${r.titolo} (copia)`.slice(0, 120), orari: r.orari, intervallo: r.intervallo, canali: canali.length ? canali : null,
     scadeIl: r.scade_il, gruppo: r.gruppo_id, notifiche: r.notifiche, stato: 'pausa', nota: `Creata come copia di «${r.titolo}»`,
+  });
+}
+
+/** L'ordine della pagina Ricerche, scelto a mano. Quelle che mancano dall'elenco restano dopo, nel loro ordine. */
+export async function ordinaRicerche(ctx: Contesto, utenteId: string, ids: string[]): Promise<void> {
+  await ctx.db.tx(async (t) => {
+    const tutte = (await t.q<{ id: string }>('select id from ricerche where utente_id = $1 order by ordine, creata_il desc, id for update', [utenteId])).map((r) => r.id);
+    const mie = new Set(tutte);
+    const scelte = [...new Set(ids)].filter((id) => mie.has(id));
+    if (!scelte.length) throw new ErroreRichiesta('Nessuna delle ricerche scelte esiste più.', 404);
+    const ordine = [...scelte, ...tutte.filter((id) => !scelte.includes(id))];
+    await t.q('update ricerche r set ordine = x.n from unnest($2::uuid[]) with ordinality as x(id, n) where r.id = x.id and r.utente_id = $1', [utenteId, ordine]);
   });
 }
 

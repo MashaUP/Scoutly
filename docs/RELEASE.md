@@ -42,14 +42,22 @@ Se risponde che ha rifiutato, non insistere: il posto giusto è un computer di c
 **6b. eBay.** Senza fare niente, Scoutly legge le pagine pubbliche dei risultati di eBay, come per Vinted. Prima di attivare le ricerche, prova da quella macchina: `./deploy/prova-ebay.sh terrorscape max 60`, oppure `npm run prova:ebay -- terrorscape max 60`. Se dice che eBay rifiuta, non insistere: con le chiavi ufficiali, qui sotto, eBay si legge in modo permesso.
 
 *Chiavi ufficiali (facoltative).* Serve un account gratuito su [developer.ebay.com](https://developer.ebay.com) (l'approvazione richiede circa un giorno lavorativo).
-1. In **Impostazioni > Gestione > eBay** premi «Genera» e «Salva solo il codice» (oppure metti il codice in `EBAY_TOKEN_VERIFICA`: 32-80 caratteri, lettere, numeri, `_` e `-`).
-2. Sul portale di eBay, accanto al keyset **Production**, apri «Alerts & Notifications» e scegli «Marketplace account deletion»: la tua email, l'indirizzo `https://DOMINIO/api/ebay/notifiche` e lo stesso codice. Al salvataggio eBay manda una prova e Scoutly risponde da solo; con «Send Test Notification» Scoutly risponde 204. eBay chiede questa iscrizione a tutte le applicazioni.
+1. In **Impostazioni > Gestione > eBay** premi «Genera», poi «Copia il codice» e «Salva solo il codice» (oppure metti il codice in `EBAY_TOKEN_VERIFICA`: 32-80 caratteri, lettere, numeri, `_` e `-`). Dalla 0.6.0 il codice salvato resta visibile; «Cambia il codice» ne fa uno nuovo, da rimettere anche su eBay.
+2. Sul portale di eBay il keyset **Production** nasce «disabled»: si attiva con l'iscrizione alle notifiche. Apri «Alerts & Notifications», scegli «Marketplace Account Deletion», scrivi la tua email e premi «Save», poi «Edit» accanto all'indirizzo: incolla `https://DOMINIO/api/ebay/notifiche` e lo stesso codice e premi «Save». eBay prova subito l'indirizzo, Scoutly risponde da solo e compare «settings successfully saved». «Send Test Notification» non manda email: fa una chiamata a cui Scoutly risponde 204. eBay chiede questa iscrizione a tutte le applicazioni.
 3. Copia **App ID** e **Cert ID** di produzione e premi «Prova e salva le chiavi» (oppure `EBAY_CLIENT_ID` ed `EBAY_CLIENT_SECRET`).
 4. In **Impostazioni > Marketplace** eBay deve risultare «Attivo»; poi fai l'anteprima di una ricerca con eBay. Se eBay era fermo perché le pagine del sito l'avevano rifiutato («Riprende domani…»), salvare le chiavi lo fa ripartire subito con l'interfaccia ufficiale.
 
 Con le chiavi il limite di eBay è 5.000 chiamate al giorno; Scoutly ne fa al massimo 1.000 (`EBAY_CHIAMATE_GIORNO`, fino a 5.000). Se eBay rifiuta le chiavi compare «Accesso da rifare» e si ferma solo eBay.
 
-**6c. Subito.** Senza fare niente, Scoutly legge la pagina pubblica dei risultati di Subito, come per Vinted, e rispetta il suo robots.txt. Prova con l'anteprima di una ricerca con Subito: gli annunci devono esistere su subito.it. Se Subito risulta fermo fino a domani, da quel server non si legge: non insistere. Gli avvisi email inoltrati (passo 6) restano facoltativi.
+**6c. Subito.** Senza fare niente, Scoutly legge la pagina pubblica dei risultati di Subito, come per Vinted, e rispetta il suo robots.txt. Prova con l'anteprima di una ricerca con Subito: gli annunci devono esistere su subito.it. Se Subito risulta fermo fino a domani, da quel server non si legge: non insistere (dal server Railway di Andrea rifiuta, 19/12). In quel caso la via sono gli avvisi email inoltrati: in **Impostazioni > Marketplace > Avvisi email di Subito** ci sono i passi, con il mittente da filtrare (`noreply@email.subito.it`) e la conferma di Gmail, che ora arriva come link.
+
+**6d. Gruppi Telegram (facoltativo).** Per leggere i gruppi e i canali Telegram dove le persone sono già, con il loro account.
+1. Entra in [my.telegram.org](https://my.telegram.org/apps) con il tuo numero, apri «API development tools» e crea un'app (titolo e nome breve a piacere, piattaforma «Web»).
+2. Copia «App api_id» e «App api_hash» in **Impostazioni > Gestione > App Telegram per i gruppi** (oppure `TELEGRAM_APP_ID` e `TELEGRAM_APP_HASH`). L'hash resta cifrato.
+3. Ognuno, in **Impostazioni > Marketplace > Gruppi Telegram**, scrive il proprio numero, il codice che arriva nell'app Telegram ed eventualmente la password della verifica in due passaggi, poi sceglie i gruppi.
+4. «Cerca nei gruppi con tutte le ricerche attive», oppure aggiungi Telegram alle ricerche una per una. Si leggono solo i messaggi che arrivano da quel momento, ogni 2 minuti (`TELEGRAM_GRUPPI_OGNI_SEC`).
+
+L'accesso vale come un dispositivo in più dell'account: compare in Telegram › Impostazioni › Dispositivi e da lì si può chiudere. «Scollega» lo chiude anche su Telegram.
 
 **7. Aggiornamenti automatici.** Sulla macchina crea una chiave solo per GitHub:
 

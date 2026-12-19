@@ -396,6 +396,11 @@ describe('avvisi', () => {
     ]);
     assert.equal(await consegna(m.ctx), 1);
     assert.equal(m.telegram.pulsanti(m.telegram.ultimo('sendMessage'))[0]!.text, 'Apri su Subito');
+    // 0.6.0, corretto: dopo «☆ Salva» il bot ridisegnava i pulsanti con «Apri su Vinted» per qualsiasi marketplace.
+    const salvaS = m.telegram.pulsanti(m.telegram.ultimo('sendMessage')).find((p) => p.text === '☆ Salva')!;
+    m.telegram.preme(salvaS.callback_data!, 1);
+    await bot();
+    assert.deepEqual(m.telegram.pulsanti(m.telegram.ultimo('editMessageReplyMarkup')).map((p) => p.text), ['Apri su Subito', '★ Salvato', 'Non c\'entra']);
     assert.equal(m.vinted.letture.length, 0);
     assert.equal(await ricevi(m.ctx, { ...lettera, idMessaggio: '<2@x>', destinatari: 'scoutly.prova+000000000000@gmail.com' }), null);
     assert.equal(await ricevi(m.ctx, { ...lettera, idMessaggio: '<3@x>', destinatari: 'scoutly.prova@gmail.com' }), null);

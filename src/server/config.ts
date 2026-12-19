@@ -25,6 +25,8 @@ export type Config = {
   /** Chiavi dall'ambiente; se mancano, quelle scritte dal gestore in Impostazioni. */
   ebay: { id: string | null; segreto: string | null; tokenVerifica: string | null; base: string; sito: string | null; intervalloSec: number; chiamateGiorno: number; dettagliGiorno: number; dettagliGiro: number; attesaMs: number };
   subito: { intervalloSec: number; pagineGiorno: number; dettagliGiorno: number; dettagliGiro: number; attesaMs: number; base: string | null };
+  /** I gruppi Telegram (0.6.0): l'app registrata su my.telegram.org da chi gestisce Scoutly, oppure quella scritta in Gestione. */
+  gruppiTelegram: { id: number | null; hash: string | null; ogniSec: number };
 };
 
 type Ambiente = Record<string, string | undefined>;
@@ -116,7 +118,22 @@ export async function leggiConfig(env: Ambiente = process.env): Promise<Config> 
       attesaMs: prova ? numero(env.SUBITO_ATTESA_MS, 25_000, 10, 60_000) : 25_000,
       base: finto('SUBITO_FINTO'),
     },
+    gruppiTelegram: {
+      id: appTelegram(pulito('TELEGRAM_APP_ID'), pulito('TELEGRAM_APP_HASH')).id,
+      hash: appTelegram(pulito('TELEGRAM_APP_ID'), pulito('TELEGRAM_APP_HASH')).hash,
+      // Ogni quanto si leggono i gruppi di ogni persona: almeno un minuto, per non pesare su Telegram.
+      ogniSec: numero(env.TELEGRAM_GRUPPI_OGNI_SEC, 120, prova ? 1 : 60, 3600),
+    },
   };
+}
+
+/** Le due metà dell'app Telegram vanno insieme: una sola è un errore di configurazione, detto all'avvio. */
+function appTelegram(id: string | null, hash: string | null): { id: number | null; hash: string | null } {
+  if (!id && !hash) return { id: null, hash: null };
+  if (!id || !hash) throw new Error('Per i gruppi Telegram servono sia TELEGRAM_APP_ID sia TELEGRAM_APP_HASH (da my.telegram.org).');
+  if (!/^\d{3,12}$/.test(id)) throw new Error('TELEGRAM_APP_ID è un numero: copialo da my.telegram.org › API development tools.');
+  if (!/^[0-9a-f]{32}$/i.test(hash)) throw new Error('TELEGRAM_APP_HASH sono 32 caratteri tra cifre e lettere a-f: copialo da my.telegram.org.');
+  return { id: Number(id), hash: hash.toLowerCase() };
 }
 
 const manca = (nome: string): never => { throw new Error(`Manca ${nome}.`); };

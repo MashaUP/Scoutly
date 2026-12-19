@@ -1,7 +1,7 @@
 import type { Accesso, Corrispondenza, Disponibilita, Esito, Fonte, Motivo, Priorita, Spec, StatoMercato, TipoCanale } from '../condiviso/tipi.ts';
 
 export type Io = {
-  nome: string; email: string | null; gestore: boolean; modo: 'casa' | 'server'; versione: string; fuso: string; orari: number[]; intervallo: number; silenzioDa: number | null; silenzioA: number | null; nuovi: number;
+  nome: string; email: string | null; gestore: boolean; modo: 'casa' | 'server'; versione: string; fuso: string; orari: number[]; intervallo: number; silenzioDa: number | null; silenzioA: number | null; nuovi: number; urgenti: number;
   servizi: { telegram: boolean; email: boolean; ebay: boolean }; push: string;
   notifiche: { fermeFino: string | null; riepilogoOra: number | null; avvisaRibassi: boolean };
 };
@@ -12,6 +12,8 @@ export type Trovato = {
   ignorato: boolean; acquistato: boolean; tag: string[]; stato: 'nuovo' | 'visto' | 'preferito' | 'ignorato' | 'acquistato'; priorita: Priorita | null;
   disponibilita: Disponibilita | null; disponibilitaIl: string | null; pubblicatoIl: string | null; luogo: string | null; vendita: 'asta' | 'subito' | null; aggiornatoIl: string;
   occasione: { mediana: number; n: number } | null;
+  /** Urgente per la sua ricerca (0.6.0). */
+  urgente: boolean;
 };
 export type Pagina = { voci: Trovato[]; altri: string | null };
 export type Ricerca = {
@@ -23,7 +25,22 @@ export type Gruppo = { id: string; nome: string; ricerche: number };
 export type Marketplace = {
   id: Fonte; nome: string; accesso: Accesso; stato: string; statoMercato: StatoMercato; motivo: string | null; finoA: string | null; accesa: boolean; ultima: string | null; nota: string;
   oggi: number | null; tetto: number | null; dettagliFermi: string | null;
+  /** Solo Subito: gli avvisi email inoltrati. */
+  email: { ultima: string | null } | null;
+  /** Solo Telegram: i gruppi scelti e quanti non si leggono più. */
+  gruppi: { scelti: number; guasti: number } | null;
 };
+export type TipoChat = 'gruppo' | 'supergruppo' | 'canale';
+/** I gruppi Telegram della persona (0.6.0). */
+export type StatoGruppi = {
+  app: boolean;
+  account: { nome: string | null; stato: 'attivo' | 'da_rifare'; motivo: string | null; lettoIl: string | null; collegatoIl: string } | null;
+  attesa: { fase: 'codice' | 'password'; telefono: string; suggerimento: string | null } | null;
+  chat: { id: string; titolo: string; tipo: TipoChat; errore: string | null }[];
+  ricerche: { con: number; senza: number };
+  ogniSec: number;
+};
+export type ChatScelta = { id: string; titolo: string; tipo: TipoChat; pubblico: boolean; scelta: boolean };
 export type Canale = { id: string; tipo: TipoCanale; etichetta: string; indirizzo: string; stato: string; motivo: string | null; diSerie: boolean; confermaIl: string | null; ultimo: string | null };
 export type Giorno = { giorno: string; trovati: number; dubbi: number };
 export type Fascia = { ora: number; quando: string; letture: number; nuovi: number; passata: boolean };

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { giudica, giudicaPer } from '../../src/condiviso/confronto.ts';
-import { aggiornaSpec, specPer, notificaPer, pulisciMercato } from '../../src/condiviso/spec.ts';
+import { URGENZA_DI_SERIE, aggiornaSpec, specPer, notificaPer, pulisciMercato } from '../../src/condiviso/spec.ts';
 import { negata, parole, tutteLeVolte } from '../../src/condiviso/testo.ts';
 import { SPEC_VUOTA, priorita, type Giudizio, type Spec } from '../../src/condiviso/tipi.ts';
 import { controllaSpec } from '../../src/server/motore/ricerche.ts';
@@ -145,9 +145,11 @@ describe('schema della ricerca', () => {
   it('una ricerca della 0.2.0 si legge uguale, con i valori nuovi di serie', () => {
     const s = aggiornaSpec(vecchia);
     assert.equal(s.schema, 2);
-    assert.deepEqual({ ...s, schema: 1, alternative: undefined, esatta: undefined, tolleranza: undefined, varianti: undefined, ambito: undefined, mercati: undefined },
-      { ...vecchia, alternative: undefined, esatta: undefined, tolleranza: undefined, varianti: undefined, ambito: undefined, mercati: undefined });
+    assert.deepEqual({ ...s, schema: 1, alternative: undefined, esatta: undefined, tolleranza: undefined, varianti: undefined, ambito: undefined, mercati: undefined, urgenza: undefined },
+      { ...vecchia, alternative: undefined, esatta: undefined, tolleranza: undefined, varianti: undefined, ambito: undefined, mercati: undefined, urgenza: undefined });
     assert.deepEqual([s.alternative, s.esatta, s.tolleranza, s.varianti, s.ambito, s.mercati], [[], false, true, true, 'titolo', {}]);
+    assert.deepEqual(s.urgenza, URGENZA_DI_SERIE, 'le ricerche di prima della 0.6.0 hanno l\'urgenza spenta');
+    assert.equal(s.urgenza.attiva, false);
     // E dà gli stessi giudizi.
     const a = { titolo: 'Terrorscape espansioni', prezzo: 3000, prezzoTotale: null, condizione: 'Nuovo con cartellino', valuta: 'EUR' };
     assert.equal(giudica(s, a).esito, 'scartato');

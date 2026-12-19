@@ -2,10 +2,12 @@
 // ricerca globale ed esportazione, azioni sugli annunci, pausa e riepilogo degli avvisi, chiavi di eBay.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 import type { Page } from 'playwright-core';
 import { aggiornaSpec } from '../../src/condiviso/spec.ts';
+import { controllaPosta } from '../../src/server/motore/posta.ts';
 import { foto, palco, sborda, type Palco } from './aiuti.ts';
 
 const FOTO = 'https://images1.vinted.net/t/prova/310x430/x.webp?forma=scatola';
@@ -167,11 +169,12 @@ describe('Più marketplace', () => {
     await blocco.getByText('Collegato').waitFor();
     await blocco.getByText('Chiavi impostate sul server.').waitFor();
     assert.equal(await blocco.locator('.copia code').textContent(), `${p.url}/api/ebay/notifiche`);
-    await blocco.getByText('Codice di verifica salvato: eBay può confermare l\'indirizzo.').waitFor();
+    await blocco.getByText('Codice di verifica impostato sul server: eBay può confermare l\'indirizzo.').waitFor();
     await pagina.goto(`${p.url}/impostazioni#marketplace`);
     const righe = pagina.locator('.lista-market .market');
     await righe.first().waitFor();
-    assert.deepEqual(await righe.locator('.mercato').allTextContents(), ['Vinted', 'eBay', 'Subito', 'Wallapop']);
+    assert.deepEqual(await righe.locator('.mercato').allTextContents(), ['Vinted', 'eBay', 'Subito', 'Telegram', 'Wallapop']);
+    await pagina.locator('.market', { hasText: 'Telegram' }).getByText('Collega il tuo account Telegram e scegli i gruppi.').waitFor();
     await pagina.locator('.market', { hasText: 'eBay' }).getByText('Attivo', { exact: true }).waitFor();
     await pagina.locator('.market', { hasText: 'Subito' }).getByText('Attivo', { exact: true }).waitFor();
     await pagina.locator('.market', { hasText: 'Wallapop' }).getByText('Solo link').waitFor();
@@ -213,7 +216,7 @@ describe('eBay e Subito senza collegare niente', () => {
   let schermo: Page;
   let sbagli: string[];
   before(async () => {
-    q = await palco({ env: { SCOUTLY_GESTORI: 'andrea@prova.it', EBAY_CLIENT_ID: '', EBAY_CLIENT_SECRET: '' } });
+    q = await palco({ env: { SCOUTLY_GESTORI: 'andrea@prova.it', EBAY_CLIENT_ID: '', EBAY_CLIENT_SECRET: '', EBAY_TOKEN_VERIFICA: '' } });
     q.ebay.oggetti = [{ id: 'v1|701|0', titolo: 'Terrorscape gioco da tavolo', prezzo: 45 }, { id: 'v1|702|0', titolo: 'Terrorscape scatola vuota', prezzo: 10 }];
     ({ pagina: schermo, errori: sbagli } = await q.finestra());
     await q.entra(schermo);
@@ -267,5 +270,67 @@ describe('eBay e Subito senza collegare niente', () => {
     await schermo.locator('.market', { hasText: 'Subito' }).getByText('Attivo', { exact: true }).waitFor();
     await schermo.getByRole('heading', { name: 'Avvisi email di Subito' }).waitFor();
     assert.deepEqual(sbagli, []);
+  });
+
+  it('il codice di verifica di eBay resta a schermo dopo il salvataggio, e si può cambiare', async () => {
+    await schermo.goto(`${q.url}/impostazioni#gestione`);
+    const blocco = schermo.locator('section', { has: schermo.getByRole('heading', { name: 'eBay' }) });
+    await blocco.getByRole('button', { name: 'Genera' }).click();
+    const campo = blocco.getByLabel('Codice di verifica');
+    const codice = await campo.inputValue();
+    assert.match(codice, /^[0-9a-f]{48}$/);
+    await blocco.getByRole('button', { name: 'Salva solo il codice' }).click();
+    await schermo.getByText('Codice salvato: incollalo su eBay').waitFor();
+    // Fino alla 0.5.0 qui il campo spariva e il codice non si poteva più copiare.
+    assert.equal(await campo.inputValue(), codice);
+    await blocco.getByRole('button', { name: 'Copia il codice' }).waitFor();
+    const prova = await (await fetch(`${q.url}/api/ebay/notifiche?challenge_code=prova123`)).json() as { challengeResponse: string };
+    assert.equal(prova.challengeResponse, createHash('sha256').update('prova123').update(codice).update(`${q.url}/api/ebay/notifiche`).digest('hex'), 'eBay riceve la risposta fatta con il codice mostrato');
+    await schermo.reload();
+    await blocco.getByText(/Codice di verifica salvato: eBay può confermare l'indirizzo/).waitFor();
+    assert.equal(await blocco.getByLabel('Codice di verifica').count(), 0, 'dopo aver lasciato la pagina il codice non si rivede');
+    await blocco.getByRole('button', { name: 'Cambia il codice' }).click();
+    const nuovo = await blocco.getByLabel('Codice di verifica').inputValue();
+    assert.ok(nuovo.length === 48 && nuovo !== codice);
+    await blocco.getByRole('button', { name: 'Salva solo il codice' }).click();
+    await schermo.getByText('Codice cambiato: mettilo anche su eBay').waitFor();
+    await foto(schermo, 'ebay-codice');
+  });
+
+  it('Gmail conferma l\'inoltro con un link: il riquadro di Subito lo mostra, solo se è di Google', async () => {
+    const codice = (await q.db.uno<{ c: string }>('select indirizzo_subito as c from utenti'))!.c;
+    const mio = `scoutly.prova+${codice}@gmail.com`;
+    // FORMA DEDOTTA dal 19/12: Gmail ha scritto «è stato inviato un link di conferma» e la 0.5.0 ha registrato una conferma senza codice.
+    q.imap.arriva(`Delivered-To: ${mio}\nFrom: Team di Gmail <forwarding-noreply@google.com>\nTo: ${mio}\nSubject: Conferma inoltro di Gmail - Ricevi posta da andrea@gmail.com\nMessage-ID: <link@google.com>\nContent-Type: text/plain\n\nandrea@gmail.com ha chiesto di inoltrare automaticamente la posta al tuo indirizzo.\nPer confermare, fai clic sul link riportato di seguito:\n\nhttps://mail-settings.google.com/mail/vf-%5BANGjdJ_prova%5D-AbCdEf\n`, new Date());
+    await controllaPosta(q.ctx);
+    await schermo.goto(`${q.url}/impostazioni#marketplace`);
+    const guida = schermo.locator('section', { has: schermo.getByRole('heading', { name: 'Avvisi email di Subito' }) });
+    const link = guida.getByRole('link', { name: 'Apri il link di conferma' });
+    assert.equal(await link.getAttribute('href'), 'https://mail-settings.google.com/mail/vf-%5BANGjdJ_prova%5D-AbCdEf');
+    await guida.getByText('Conferma di Gmail').waitFor();
+    await guida.getByText(/Lascia «Disattiva inoltro»/).waitFor();
+    await guida.getByText('noreply@email.subito.it').waitFor();
+    await foto(schermo, 'subito-conferma-link');
+    // Un link che non porta a Google non diventa un pulsante, anche se arriva scritto nel registro.
+    await q.db.q(`update posta set collegamento = 'https://mail-settings.google.com.altro.it/mail/x' where tipo = 'conferma'`);
+    await schermo.reload();
+    await guida.getByText('Appena arriva la trovi qui.').waitFor();
+    assert.equal(await guida.getByRole('link', { name: 'Apri il link di conferma' }).count(), 0);
+  });
+
+  it('Subito con le pagine rifiutate ma le email che arrivano risulta attivo, e lo dice', async () => {
+    const u = (await q.db.uno<{ id: string }>('select id from utenti'))!.id;
+    await q.db.q(`update fonti set stato = 'ferma', motivo = 'Subito ha rifiutato la lettura (403)', fino_a = $1 where id = 'subito'`, [new Date(Date.now() + 18 * 3600_000)]);
+    await q.db.q(`insert into posta (utente_id, id_messaggio, ricevuta_il, tipo, quanti) values ($1, '<annunci@subito.it>', now() - interval '20 minutes', 'annunci', 2)`, [u]);
+    // Stesso indirizzo della prova prima: senza ricaricare, la pagina terrebbe i dati vecchi fino al prossimo aggiornamento.
+    await schermo.goto(`${q.url}/impostazioni#marketplace`);
+    await schermo.reload();
+    const riga = schermo.locator('.market', { hasText: 'Subito' });
+    await riga.getByText('Attivo', { exact: true }).waitFor();
+    await riga.getByText(/Legge gli avvisi email, l'ultimo .* · le pagine le rifiuta questo server, riprova/).waitFor();
+    await schermo.getByText('Consigliato: da questo server Subito rifiuta la lettura delle pagine.').waitFor();
+    await foto(schermo, 'subito-email-attivo');
+    await q.db.q(`update fonti set stato = 'attiva', motivo = null, fino_a = null where id = 'subito'`);
+    await q.db.q(`delete from posta where id_messaggio = '<annunci@subito.it>'`);
   });
 });

@@ -4,7 +4,7 @@ import * as webpush from 'web-push';
 import { leggiImpostazione, type Contesto } from '../contesto.ts';
 
 export type Iscrizione = { endpoint: string; keys: { p256dh: string; auth: string } };
-export type Notifica = { titolo: string; testo: string; immagine?: string | null; url: string; etichetta: string; riscontro?: string };
+export type Notifica = { titolo: string; testo: string; immagine?: string | null; url: string; etichetta: string; riscontro?: string; urgente?: boolean };
 
 /** I servizi di notifica dei browser: un indirizzo diverso non si accetta, o Scoutly scriverebbe dove vuole chi si iscrive. */
 const SERVIZI = [/(?:^|\.)googleapis\.com$/, /(?:^|\.)push\.services\.mozilla\.com$/, /(?:^|\.)push\.apple\.com$/, /(?:^|\.)notify\.windows\.com$/];
@@ -35,7 +35,8 @@ export async function notifica(ctx: Contesto, i: Iscrizione, n: Notifica): Promi
   const contatto = ctx.cfg.contatto ?? (await ctx.servizi()).gmail?.indirizzo;
   await webpush.sendNotification(i, JSON.stringify(n), {
     vapidDetails: { subject: ctx.cfg.url.startsWith('https://') ? ctx.cfg.url : `mailto:${contatto ?? 'scoutly@localhost.it'}`, publicKey: pubblica, privateKey: privata },
-    TTL: 6 * 3600, urgency: 'normal', timeout: 15_000,
+    // Gli urgenti chiedono al servizio del browser di consegnare subito, anche a telefono a riposo.
+    TTL: 6 * 3600, urgency: n.urgente ? 'high' : 'normal', timeout: 15_000,
   });
 }
 

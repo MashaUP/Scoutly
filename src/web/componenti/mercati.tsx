@@ -27,6 +27,7 @@ export const COME: Record<Fonte, string> = {
   vinted: 'Guarda da solo negli orari scelti',
   ebay: 'Guarda da solo negli orari scelti',
   subito: 'Guarda da solo negli orari scelti',
+  telegram: 'Legge i gruppi Telegram che hai scelto',
   wallapop: 'Solo link: prepara la ricerca, la apri tu',
 };
 
@@ -37,7 +38,7 @@ export function regoleMercato(spec: Spec, fonte: Fonte): string[] {
   const prezzo = e.prezzoDa !== null && e.prezzoA !== null ? `da ${euro(e.prezzoDa)} a ${euro(e.prezzoA)}` : e.prezzoA !== null ? `fino a ${euro(e.prezzoA)}` : e.prezzoDa !== null ? `da ${euro(e.prezzoDa)}` : 'qualsiasi prezzo';
   return [
     prezzo,
-    ACCESSO[fonte] === 'pagina' || ACCESSO[fonte] === 'api' ? NOME_AMBITO[ambitoPer(spec, fonte)].toLowerCase() : '',
+    ACCESSO[fonte] !== 'link' ? NOME_AMBITO[ambitoPer(spec, fonte)].toLowerCase() : '',
     m.vendita === 'asta' ? 'solo aste' : m.vendita === 'subito' ? 'solo «Compralo subito»' : '',
     m.stato === 'nuovo' ? 'solo nuovo' : m.stato === 'usato' ? 'solo usato' : '',
     m.paese ? (m.paese === 'IT' ? 'dall\'Italia' : `da ${m.paese}`) : '',

@@ -106,8 +106,34 @@ Andrea vuole eBay come Vinted, senza chiavi. Misure dal suo browser; le richiest
 
 Fino alla 0.4.0 Scoutly non apriva il sito e leggeva solo le email che Subito manda alla persona e che la persona inoltra. Dalla 0.5.0 legge la pagina dei risultati (sopra); gli inoltri restano possibili.
 
+**Visto il 19/12 (Andrea):** il mittente degli avvisi è `Subito <noreply@email.subito.it>`. Le ricerche salvate su Subito hanno l'interruttore «Avvisami via email», senza scelta della frequenza.
+
 **Dedotto, mai visto:** la forma di quelle email. Si cercano i link agli annunci (`www.subito.it/…-123456789.htm`), anche dentro un link di tracciamento, e titolo e prezzo lì vicino. Serve un'email vera per confermarlo.
+
+## Subito dal server di Railway, 19 dicembre 2026
+
+Dalla 0.5.0 sul server di Andrea: la pagina dei risultati ha risposto **403** al primo giro e Subito si è fermato fino al mattino dopo («Riprende domani alle 07:21»). Dal browser di casa la stessa pagina si legge. Conclusione provvisoria: Subito rifiuta gli indirizzi dei server, non la forma delle richieste. Scoutly non insiste e non aggira (niente proxy, niente browser mascherati, niente interfaccia interna dell'app). Da quel server la via sono gli avvisi email inoltrati; Scoutly ritenta una volta al giorno.
+
+## eBay dal server di Railway, 18-19 dicembre 2026
+
+Le pagine dei risultati hanno risposto 403 dal server (18/12). Il 19/12 Andrea ha creato le chiavi di produzione: il keyset nasce «disabled» finché non si completa l'iscrizione alle notifiche di cancellazione degli account. Percorso visto sul portale: «Alerts & Notifications» › «Marketplace Account Deletion» › email per gli avvisi, poi indirizzo e codice di verifica (`Save`). eBay prova subito l'indirizzo e, se risponde bene, scrive «settings successfully saved»; dopo il keyset si attiva. «Send Test Notification» non manda email: fa un POST all'indirizzo, a cui Scoutly risponde 204. Con le chiavi eBay legge dal server («Collegato»).
 
 ## Gmail
 
 **Dedotto:** la lettera con il codice di conferma dell'inoltro (`(#123456789)` nell'oggetto, da `forwarding-noreply@google.com`).
+
+**Visto il 19/12 (Andrea):** aggiungendo un indirizzo di inoltro, Gmail ora scrive «è stato inviato un link di conferma» invece di un codice. Scoutly mostra il link che trova nella lettera, solo se porta a `mail.google.com` o `mail-settings.google.com` (forma del link **dedotta**). Se l'inoltro di tutta la posta è già acceso verso quell'indirizzo, Gmail rifiuta di aggiungerlo («Tutti i messaggi in arrivo vengono già inoltrati a questo indirizzo»): va prima scelto «Disattiva inoltro».
+
+## Wallapop, 19 dicembre 2026 (misure per decidere se leggerlo)
+
+- `it.wallapop.com/robots.txt` vieta `/search`, `/app/` e ogni indirizzo con `?` (`/*?`). `/app/search` reindirizza a `/search`.
+- La pagina `/search` contiene in `__NEXT_DATA__` solo testi e categorie: gli annunci arrivano dopo, dall'interfaccia interna `api.wallapop.com/api/v3/search/section`. Senza posizione mostrava annunci spagnoli con i titoli tradotti.
+- Non serve accedere; il sito sta dietro CloudFront. `api.wallapop.com/robots.txt` rimanda alla pagina principale.
+- Le condizioni d'uso vietano i programmi automatici. Proposta: resta «solo link». Decisione di Andrea in sospeso.
+
+## Telegram, 19 dicembre 2026
+
+- Canali pubblici: `t.me/s/<canale>` mostra un'anteprima con 20 messaggi per pagina (`.tgme_widget_message[data-post]`); `t.me/robots.txt` risponde 404. Non vale per i gruppi privati, che sono quelli di Andrea.
+- Per i gruppi privati Scoutly entra con l'account della persona (MTProto, libreria teleproto, il seguito di GramJS) e un'app registrata su my.telegram.org. **Non ancora provato con un account vero.**
+
+**Dedotto, mai visto:** la forma dei messaggi di vendita nei gruppi di Andrea. Le regole (`src/server/fonti/telegram-messaggi.ts`): «cerco» e «compro» si saltano; nei gruppi serve un segno di vendita (un prezzo in euro, «vendo», «spedizione», «privato»…), nei canali no; una riga con un prezzo per gioco diventa un annuncio per riga; le righe di spedizione e totale restano come descrizione. Link: `t.me/<nome>/<n>` per i canali pubblici, `t.me/c/<id>/<n>` per supergruppi e canali privati, la chat su `web.telegram.org` per i gruppi piccoli (che non hanno link ai messaggi). Da ricontrollare sui primi messaggi veri.

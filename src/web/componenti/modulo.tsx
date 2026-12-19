@@ -2,12 +2,13 @@
 // avvisi, quando guardare. A destra il riepilogo e l'anteprima; si attiva solo dopo averla vista (o scegliendo di saltarla).
 
 import { Check, ChevronDown, Link2, Search } from 'lucide-react';
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useId, useRef, useState } from 'react';
 import { nomiDi } from '../../condiviso/confronto.ts';
 import { coperta, nomeDaLink, richiesteDi, titoloDi } from '../../condiviso/richieste.ts';
-import { mercatoDi, pulisciMercato } from '../../condiviso/spec.ts';
+import { LIMITI_URGENZA, mercatoDi, pulisciMercato } from '../../condiviso/spec.ts';
 import { elenco } from '../../condiviso/testo.ts';
-import { CATEGORIE_BASE, CONDIZIONI, CON_DESCRIZIONE, FONTI, NOME_AMBITO, NOME_FONTE, SPEC_VUOTA, type Ambito, type Fonte, type Mercato, type Modo, type Spec } from '../../condiviso/tipi.ts';
+import { CATEGORIE_BASE, CONDIZIONI, CON_DESCRIZIONE, FONTI, NOME_AMBITO, NOME_FONTE, SPEC_VUOTA, type Ambito, type Fonte, type Mercato, type Modo, type Spec, type Urgenza } from '../../condiviso/tipi.ts';
+import { descriviUrgenza } from '../../condiviso/urgenza.ts';
 import { leggiLinkVinted, riassumiLink } from '../../condiviso/vinted-url.ts';
 import { aggiorna, api, useDati } from '../rete.ts';
 import { Vai, vai } from '../percorso.tsx';
@@ -119,7 +120,42 @@ function SceltaMercato({ fonte, spec, cambia, stato, io, serveNome }: { fonte: F
             </div>
           )}
           {link && fonte === 'wallapop' && <a className="link-mercato" href={link} target="_blank" rel="noreferrer noopener"><Link2 size={15} aria-hidden="true" />Apri la ricerca su Wallapop</a>}
+          {fonte === 'telegram' && stato && !['attivo', 'in_esecuzione', 'in_pausa'].includes(stato.statoMercato) && <p className="campo-aiuto">{stato.motivo ?? 'I gruppi Telegram non sono pronti.'} Si fa in Impostazioni › Marketplace › Gruppi Telegram: la ricerca intanto si salva così.</p>}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Gli avvisi urgenti di una ricerca: quando scattano e quanto insistono. */
+function SceltaUrgenza({ u, cambia, conEbay }: { u: Urgenza; cambia: (c: Partial<Urgenza>) => void; conEbay: boolean }) {
+  const id = useId();
+  const condizioni = (u.parole.length ? 1 : 0) + (u.prezzoSotto !== null ? 1 : 0) + (u.prezzoBasso ? 1 : 0);
+  const numero = (v: string, [da, a]: readonly [number, number], serie: number): number => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= da && n <= a ? n : serie; };
+  return (
+    <div className="urgenza">
+      <div className="riga-interruttore"><span>Avvisi urgenti<small>Passano anche le ore di silenzio e la pausa, vanno prima degli altri e si ripetono finché non li vedi</small></span><Interruttore nome="Avvisi urgenti" acceso={u.attiva} cambia={(attiva) => cambia({ attiva })} /></div>
+      {u.attiva && (
+        <fieldset className="urgenza-dettagli">
+          <legend>Quando è urgente</legend>
+          <label className="scelta-radio"><input type="radio" name={`${id}-quando`} checked={u.sempre} onChange={() => cambia({ sempre: true })} />Ogni annuncio di questa ricerca</label>
+          <label className="scelta-radio"><input type="radio" name={`${id}-quando`} checked={!u.sempre} onChange={() => cambia({ sempre: false })} />Solo se…</label>
+          {!u.sempre && (
+            <div className="urgenza-condizioni">
+              <Campo nome="Contiene una di queste parole" aiuto="Nel titolo o nella descrizione letta. «Senza …» non conta.">{(i, d) => <Parole id={i} descritto={d} valori={u.parole} segnaposto="jaws of the lion, prima edizione" cambia={(parole) => cambia({ parole: parole.slice(0, 10) })} />}</Campo>
+              <Campo nome="Costa al massimo">{(i) => <Euro id={i} valore={u.prezzoSotto} segnaposto="Nessun limite" cambia={(prezzoSotto) => cambia({ prezzoSotto })} />}</Campo>
+              <label className="spunta-piccola"><input type="checkbox" checked={u.prezzoBasso} onChange={(e) => cambia({ prezzoBasso: e.target.checked })} />È un prezzo basso per questa ricerca{conEbay ? ' (mai su eBay)' : ''}</label>
+              {condizioni >= 2 && <label className="campo-in-riga">Con più condizioni
+                <select value={u.tutte ? 'tutte' : 'una'} onChange={(e) => cambia({ tutte: e.target.value === 'tutte' })}><option value="tutte">servono tutte</option><option value="una">ne basta una</option></select></label>}
+              {condizioni === 0 && <p className="campo-errore">Scegli almeno una condizione, oppure «Ogni annuncio».</p>}
+            </div>
+          )}
+          <div className="urgenza-ripeti">
+            <label>Invia <input type="number" inputMode="numeric" min={LIMITI_URGENZA.volte[0]} max={LIMITI_URGENZA.volte[1]} value={u.volte} onChange={(e) => cambia({ volte: numero(e.target.value, LIMITI_URGENZA.volte, u.volte) })} aria-describedby={`${id}-ripeti`} /> volte</label>
+            <label>ogni <input type="number" inputMode="numeric" min={LIMITI_URGENZA.ogniMin[0]} max={LIMITI_URGENZA.ogniMin[1]} value={u.ogniMin} onChange={(e) => cambia({ ogniMin: numero(e.target.value, LIMITI_URGENZA.ogniMin, u.ogniMin) })} aria-describedby={`${id}-ripeti`} /> minuti</label>
+          </div>
+          <p className="campo-aiuto" id={`${id}-ripeti`}>Su Telegram e nel browser, in tutto da 1 a 10 volte. Smette quando premi «Visto», apri l'annuncio in Scoutly, lo salvi o lo segni «Non c'entra». L'email parte una volta sola, subito.</p>
+        </fieldset>
       )}
     </div>
   );
@@ -172,7 +208,9 @@ export function Modulo({ io, partenza = {}, ricerca, chiudi }: { io: Io; partenz
   };
 
   const serveNome = !nomiDi(spec).length;
-  const completa = Boolean(spec.nome.trim() || elenco(spec.altriNomi).length || spec.link || spec.categoria) && (linguetta !== 'link' || letto?.ok === true) && spec.fonti.length > 0
+  const u = spec.urgenza;
+  const urgenzaSenzaCondizioni = u.attiva && !u.sempre && !u.parole.length && u.prezzoSotto === null && !u.prezzoBasso;
+  const completa = Boolean(spec.nome.trim() || elenco(spec.altriNomi).length || spec.link || spec.categoria) && (linguetta !== 'link' || letto?.ok === true) && spec.fonti.length > 0 && !urgenzaSenzaCondizioni
     && !Number.isNaN(intervallo) && !(serveNome && spec.fonti.some((f) => f !== 'vinted'));
   const leggibili = richiesteDi(spec);
   const guardata = (stato.fase === 'pronta' && coperta(stato.spec, spec)) || stato.fase === 'fallita' || !leggibili.length;
@@ -291,6 +329,7 @@ export function Modulo({ io, partenza = {}, ricerca, chiudi }: { io: Io; partenz
                 <Interruttore nome={`Avvisi su ${c.etichetta}`} acceso={si} cambia={() => mettiScelti(si ? accesi.filter((x) => x !== c.id) : [...accesi, c.id])} /></div>); })}
             {notifiche && canali && !attivi.length && <p className="campo-aiuto">Per ora gli avvisi li vedi solo qui. <Vai a="/impostazioni#avvisi" target="_blank">Aggiungi Telegram, email o browser</Vai></p>}
             {notifiche && attivi.length > 0 && !accesi.length && <p className="campo-aiuto">Nessun canale scelto: i nuovi annunci li trovi in Alert.</p>}
+            {notifiche && <SceltaUrgenza u={spec.urgenza} conEbay={spec.fonti.includes('ebay')} cambia={(u) => cambia({ urgenza: { ...spec.urgenza, ...u } })} />}
           </section>
 
           {leggibili.length > 0 && <section className="sezione-modulo">
@@ -306,6 +345,7 @@ export function Modulo({ io, partenza = {}, ricerca, chiudi }: { io: Io; partenz
           <div className="riepilogo-ricerca" aria-label="Riepilogo">
             <h3>Riepilogo</h3>
             {spec.fonti.length ? <ul>{spec.fonti.map((f) => <li key={f}><MarchioMercato fonte={f} piccolo /><span>{regoleMercato(spec, f).join(', ')}</span></li>)}</ul> : <p className="tenue">Nessun marketplace scelto.</p>}
+            {notifiche && descriviUrgenza(spec.urgenza) && <p className="riepilogo-urgenza">🚨 {descriviUrgenza(spec.urgenza)}</p>}
           </div>
           {leggibili.length || !completa ? <Anteprima stato={stato} spec={spec} rifai={anteprima} escludi={(p) => cambia({ escluse: elenco([...spec.escluse, p]) })} />
             : <div className="anteprima anteprima-vuota"><p><strong>Qui non c'è un'anteprima.</strong></p><p>Scoutly non apre Wallapop: le sue condizioni lo vietano. La ricerca si guarda dal link.</p></div>}

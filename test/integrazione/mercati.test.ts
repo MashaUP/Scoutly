@@ -73,7 +73,7 @@ describe('aggiornamento dalla 0.2.0', () => {
       assert.equal(giudica(aggiornaSpec(dopo.spec), { titolo: 'Terrorscape ITA completo', prezzo: 4500, prezzoTotale: null, condizione: 'Ottime', valuta: 'EUR' }).esito, 'avviso');
       assert.deepEqual(await db.uno('select count(*)::int as riscontri, count(salvato_il)::int as preferiti, bool_and(ignorato_il is null) as nessuno_ignorato, max(cardinality(tag)) as tag from riscontri'), { riscontri: 1, preferiti: 1, nessuno_ignorato: true, tag: 0 });
       assert.deepEqual(await db.uno('select count(*)::int as n from avvisi'), { n: 1 });
-      assert.deepEqual((await db.q<{ id: string }>('select id from fonti order by id')).map((x) => x.id), ['ebay', 'subito', 'vinted', 'wallapop']);
+      assert.deepEqual((await db.q<{ id: string }>('select id from fonti order by id')).map((x) => x.id), ['ebay', 'subito', 'telegram', 'vinted', 'wallapop']);
       assert.deepEqual(await db.uno('select riepilogo_ora, avvisa_ribassi, notifiche_ferme_fino from utenti'), { riepilogo_ora: null, avvisa_ribassi: true, notifiche_ferme_fino: null });
       await db.q(`insert into letture (fonte, motivo, indirizzo, chiave, annuncio_id) values ('vinted', 'dettaglio', 'x', 'y', $1)`, [a]);
       assert.deepEqual(await migra(db), [], 'la seconda volta non c\'è niente da fare');
@@ -431,7 +431,8 @@ describe('HTTP della 0.3.0', () => {
     assert.deepEqual(storico.map((x) => x.cosa[0]), ['Messa in pausa', 'Nome: «Everdell» → «Everdell base»', 'Creata']);
     assert.deepEqual((await chiama('GET', '/api/gruppi')).j.voci, [{ id: g, nome: 'Da regalare', ricerche: 2 }]);
     const mercati = (await chiama('GET', '/api/marketplace')).j as { voci: { id: string; statoMercato: string; accesso: string }[]; ritmi: Record<string, unknown> };
-    assert.deepEqual(mercati.voci.map((x) => [x.id, x.statoMercato, x.accesso]), [['vinted', 'attivo', 'pagina'], ['ebay', 'attivo', 'api'], ['subito', 'attivo', 'pagina'], ['wallapop', 'solo_link', 'link']]);
+    // 0.6.0: Telegram si aggiunge come quarto marketplace; finché la persona non collega il suo account è «da configurare».
+    assert.deepEqual(mercati.voci.map((x) => [x.id, x.statoMercato, x.accesso]), [['vinted', 'attivo', 'pagina'], ['ebay', 'attivo', 'api'], ['subito', 'attivo', 'pagina'], ['telegram', 'non_configurato', 'account'], ['wallapop', 'solo_link', 'link']]);
     assert.deepEqual(Object.keys(mercati.ritmi), ['vinted', 'ebay', 'subito']);
   });
 

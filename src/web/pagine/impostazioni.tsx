@@ -1,7 +1,8 @@
-import { BellOff, ClipboardCopy, Copy, Download, ExternalLink, KeyRound, LogOut, Mail, Play, Send, Trash2 } from 'lucide-react';
+import { BellOff, ClipboardCopy, Copy, Download, ExternalLink, KeyRound, LogOut, Mail, Play, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Attesa, Bottone, Campo, Finestra, Guasto, Interruttore, Linguette, Testo, useAzione, useMessaggi } from '../componenti/base.tsx';
 import { Canali } from '../componenti/canali.tsx';
+import { GruppiTelegram } from '../componenti/gruppi-telegram.tsx';
 import { esci, Testata } from '../componenti/cornice.tsx';
 import { Intervallo, Orari, Riepilogo } from '../componenti/orari.tsx';
 import { CercaAggiornamento, copiaReport, useLink, VERSIONE } from '../componenti/piede.tsx';
@@ -99,29 +100,37 @@ function QuandoGuardare({ io }: { io: Io }) {
   );
 }
 
-function GuidaSubito({ s }: { s: DatiMarketplace['subito'] }) {
+/** Solo indirizzi di Google: il link di conferma arriva da un'email, e un'email si può falsificare. */
+const LINK_GMAIL = /^https:\/\/(?:mail-settings|mail)\.google\.com\/mail\//;
+
+function GuidaSubito({ s, fermo }: { s: DatiMarketplace['subito']; fermo: boolean }) {
   const di = useMessaggi();
   const [visto, imposta] = useState(false);
   const conferma = s.posta.find((p) => p.tipo === 'conferma');
-  if (!s.indirizzo) return <p>Facoltativo. Per inoltrare gli avvisi email di Subito serve prima la posta di Scoutly, in «Gestione».</p>;
+  const link = conferma?.collegamento && LINK_GMAIL.test(conferma.collegamento) ? conferma.collegamento : null;
+  if (!s.indirizzo) return <p>{fermo ? 'Per avere comunque gli annunci di Subito, inoltra i suoi avvisi email: serve prima la posta di Scoutly, in «Gestione».' : 'Facoltativo. Per inoltrare gli avvisi email di Subito serve prima la posta di Scoutly, in «Gestione».'}</p>;
   return (
     <>
       <ol className="passaggi">
-        <li><strong>Su Subito salva la tua ricerca</strong> e tieni accesi gli avvisi via email.</li>
+        <li><strong>Su Subito salva la tua ricerca</strong> e tieni acceso «Avvisami via email».</li>
         <li><strong>Copia il tuo indirizzo personale.</strong> Non darlo ad altri: chi lo conosce può mandarti annunci finti.
           <span className="copia"><code>{visto ? s.indirizzo : s.indirizzo.replace(/\+[0-9a-f]{12}/, '+············')}</code><Bottone piccolo icona={Copy} onClick={() => void copia(s.indirizzo!).then((ok) => { if (ok) di('Indirizzo copiato'); else { imposta(true); di('Copialo a mano: il browser non me lo lascia fare', { male: true }); } })}>Copia</Bottone><Bottone piccolo tono="lieve" onClick={() => imposta(!visto)}>{visto ? 'Nascondi' : 'Mostra'}</Bottone></span></li>
-        <li><strong>In Gmail crea un filtro</strong> per la posta che arriva da subito.it e scegli «Inoltra a» quell'indirizzo. <a href="https://mail.google.com/mail/u/0/#settings/fwdandpop" target="_blank" rel="noreferrer noopener">Apri l'inoltro di Gmail<ExternalLink size={14} aria-hidden="true" /></a></li>
-        <li><strong>Gmail manda un codice di conferma.</strong> {conferma?.codice ? <>È arrivato: <code>{conferma.codice}</code></> : 'Appena arriva lo trovi qui.'}</li>
+        <li><strong>In Gmail aggiungi quell'indirizzo per l'inoltro</strong>, in «Inoltro e POP/IMAP». Lascia «Disattiva inoltro»: l'inoltro di tutta la posta manderebbe a Scoutly anche le tue email personali. <a href="https://mail.google.com/mail/u/0/#settings/fwdandpop" target="_blank" rel="noreferrer noopener">Apri l'inoltro di Gmail<ExternalLink size={14} aria-hidden="true" /></a></li>
+        <li><strong>Gmail manda una conferma.</strong> {conferma?.codice ? <>È arrivato il codice: <code>{conferma.codice}</code></>
+          : link ? <>È arrivato il link: <a href={link} target="_blank" rel="noreferrer noopener">Apri il link di conferma<ExternalLink size={14} aria-hidden="true" /></a> e nella pagina premi «Conferma».</>
+            : 'Appena arriva la trovi qui.'}</li>
+        <li><strong>Crea un filtro</strong> per la posta da <code>noreply@email.subito.it</code> e scegli «Inoltra a» quell'indirizzo. <a href="https://mail.google.com/mail/u/0/#settings/filters" target="_blank" rel="noreferrer noopener">Apri i filtri di Gmail<ExternalLink size={14} aria-hidden="true" /></a></li>
       </ol>
-      <p className="tenue">Facoltativo: Scoutly legge già da solo la pagina dei risultati di Subito. Le email inoltrate si aggiungono.</p>
-      {s.posta.length > 0 && <ul className="posta">{s.posta.map((p) => <li key={p.quando}><span>{fa(p.quando)}</span><span>{p.tipo === 'annunci' ? quanti(p.quanti ?? 0, 'annuncio letto', 'annunci letti') : p.tipo === 'conferma' ? 'Codice di Gmail' : p.tipo === 'non_riconosciuta' ? 'Email di Subito che non so leggere: copia il report e segnalamelo' : 'Email che non riguarda Subito'}</span></li>)}</ul>}
+      <p className="tenue">{fermo ? 'Da questo server Subito rifiuta la lettura delle pagine: con le email inoltrate gli annunci arrivano lo stesso.' : 'Facoltativo: Scoutly legge già da solo la pagina dei risultati di Subito. Le email inoltrate si aggiungono.'}</p>
+      {s.posta.length > 0 && <ul className="posta">{s.posta.map((p) => <li key={p.quando}><span>{fa(p.quando)}</span><span>{p.tipo === 'annunci' ? quanti(p.quanti ?? 0, 'annuncio letto', 'annunci letti') : p.tipo === 'conferma' ? (p.codice ? 'Codice di Gmail' : 'Conferma di Gmail') : p.tipo === 'non_riconosciuta' ? 'Email di Subito che non so leggere: copia il report e segnalamelo' : 'Email che non riguarda Subito'}</span></li>)}</ul>}
     </>
   );
 }
 
-function Marketplace() {
+function Marketplace({ io }: { io: Io }) {
   const { dati: m, errore, ricarica } = useDati<DatiMarketplace>('/marketplace', 20_000);
   if (!m) return errore ? <Guasto errore={errore} riprova={ricarica} /> : <Attesa righe={3} alta />;
+  const subitoFermo = ['ferma', 'manuale'].includes(m.voci.find((v) => v.id === 'subito')?.stato ?? '');
   return (
     <>
       <Blocco titolo="Marketplace" sotto="Spegnerne uno vale solo per te: le tue ricerche restano, ma lì non si guarda."><ul className="lista-market">{m.voci.map((v) => <RigaMarketplace key={v.id} m={v} lungo />)}</ul></Blocco>
@@ -130,10 +139,12 @@ function Marketplace() {
           <dt>Vinted</dt><dd>Scoutly apre la pagina pubblica dei risultati, con calma. Per cercare nella descrizione apre anche la pagina dell'annuncio, solo quando serve.</dd>
           <dt>eBay</dt><dd>Come per Vinted: Scoutly apre la pagina pubblica dei risultati, con calma, e la pagina dell'annuncio solo quando serve. Se chi gestisce Scoutly mette le chiavi dell'interfaccia ufficiale, usa quella. Gli annunci di eBay restano fuori da statistiche ed esportazioni.</dd>
           <dt>Subito</dt><dd>Come per Vinted: Scoutly apre la pagina pubblica dei risultati, con calma, e rispetta il suo robots.txt. La descrizione arriva con i risultati; la pagina dell'annuncio si apre solo per i preferiti. Puoi anche inoltrargli gli avvisi email delle ricerche salvate su Subito.</dd>
+          <dt>Telegram</dt><dd>Scoutly entra con il tuo account e legge i gruppi e i canali che scegli, a intervalli di qualche minuto e a ogni ora: sono messaggi che arrivano a te. Non scrive e non apre le chat private. Dei messaggi tiene solo quelli che corrispondono a una ricerca.</dd>
           <dt>Wallapop</dt><dd>Le sue condizioni vietano i programmi che leggono il sito: Scoutly prepara il link della ricerca con i filtri e te lo ricorda nel riepilogo del giorno.</dd>
         </dl>
       </Blocco>
-      <Blocco titolo="Avvisi email di Subito" sotto="Facoltativo." id="subito"><GuidaSubito s={m.subito} /></Blocco>
+      <Blocco titolo="Gruppi Telegram" sotto="Facoltativo. Per i gruppi e i canali dove si vendono le cose che cerchi." id="telegram"><GruppiTelegram gestore={io.gestore} /></Blocco>
+      <Blocco titolo="Avvisi email di Subito" sotto={subitoFermo ? 'Consigliato: da questo server Subito rifiuta la lettura delle pagine.' : 'Facoltativo.'} id="subito"><GuidaSubito s={m.subito} fermo={subitoFermo} /></Blocco>
       <Blocco titolo="Ultimi sguardi"><Diario voci={m.diario} /></Blocco>
     </>
   );
@@ -165,8 +176,39 @@ function Account({ io }: { io: Io }) {
 type Stato = {
   telegram: { pronto: boolean; daAmbiente: boolean; bot: string | null }; gmail: { pronto: boolean; daAmbiente: boolean; indirizzo: string | null; soloLettura: boolean };
   vinted: { stato: string; motivo: string | null; finoA: string | null; oggi: number; dettagli: number; massimo: number; dettagliMassimo: number; stop: { quando: string; motivo: string }[] }; numeri: { utenti: number; ricerche: number; riuscite: number; fallite: number };
-  ebay: { pronto: boolean; daAmbiente: boolean; idCliente: string | null; verifica: boolean; endpoint: string; stato: string; motivo: string | null; finoA: string | null; pagine: number; dettagli: number; massimo: number };
+  ebay: { pronto: boolean; daAmbiente: boolean; idCliente: string | null; verifica: boolean; verificaDaAmbiente: boolean; endpoint: string; stato: string; motivo: string | null; finoA: string | null; pagine: number; dettagli: number; massimo: number };
+  telegramApp: { pronta: boolean; daAmbiente: boolean; id: string | null; account: number };
 };
+
+/** L'app Telegram per i gruppi: si registra una volta su my.telegram.org. Ogni persona poi entra con il suo account. */
+function AppTelegram({ s, dopo }: { s: Stato['telegramApp']; dopo: () => void }) {
+  const { occupato, fai } = useAzione();
+  const [id, mettiId] = useState('');
+  const [hash, mettiHash] = useState('');
+  return (
+    <Blocco titolo="App Telegram per i gruppi" sotto="Serve a leggere i gruppi Telegram con l'account di ogni persona. Gratis, una per tutto Scoutly.">
+      {s.pronta ? (
+        <div className="pronto">
+          <p><span className="bollo bollo-bene">Registrata</span> api_id {s.id} · {quanti(s.account, 'persona collegata', 'persone collegate')}</p>
+          {s.daAmbiente ? <p className="tenue">Impostata sul server.</p> : <Bottone piccolo icona={Trash2} carica={occupato === 'via-app'} onClick={() => void fai('via-app', async () => { await api('/gestione/telegram-app', 'DELETE'); dopo(); }, 'App tolta: i gruppi non si leggono più')}>Togli</Bottone>}
+        </div>
+      ) : (
+        <form onSubmit={(e) => { e.preventDefault(); void fai('app', async () => { await api('/gestione/telegram-app', 'PUT', { id, hash }); mettiHash(''); dopo(); }, 'App Telegram salvata'); }}>
+          <ol className="passaggi">
+            <li>Entra in <a href="https://my.telegram.org/apps" target="_blank" rel="noreferrer noopener">my.telegram.org<ExternalLink size={14} aria-hidden="true" /></a> con il tuo numero: il codice arriva nell'app Telegram.</li>
+            <li>In «API development tools» crea un'app: titolo e nome breve a piacere (per esempio Scoutly), piattaforma «Web».</li>
+            <li>Copia qui «App api_id» e «App api_hash». Non pubblicarli da nessuna parte.</li>
+          </ol>
+          <div className="due-colonne">
+            <Campo nome="App api_id">{(i) => <Testo id={i} inputMode="numeric" autoComplete="off" value={id} onChange={(e) => mettiId(e.target.value)} />}</Campo>
+            <Campo nome="App api_hash" aiuto="Resta cifrato sul server e non si rivede più.">{(i, d) => <Testo id={i} aria-describedby={d} type="password" autoComplete="off" spellCheck={false} value={hash} onChange={(e) => mettiHash(e.target.value)} />}</Campo>
+          </div>
+          <Bottone type="submit" tono="primo" icona={KeyRound} disabled={!id.trim() || !hash.trim()} carica={occupato === 'app'}>Salva l'app</Bottone>
+        </form>
+      )}
+    </Blocco>
+  );
+}
 
 /** L'indirizzo per le notifiche di cancellazione degli account eBay, da incollare sul portale, con il pulsante per copiarlo. */
 function IndirizzoEbay({ endpoint }: { endpoint: string }) {
@@ -174,16 +216,27 @@ function IndirizzoEbay({ endpoint }: { endpoint: string }) {
   return <span className="copia"><code>{endpoint}</code><Bottone piccolo icona={Copy} onClick={() => void copia(endpoint).then((ok) => di(ok ? 'Indirizzo copiato' : 'Copialo a mano', { male: !ok }))}>Copia</Bottone></span>;
 }
 
-/** Il codice con cui eBay verifica l'indirizzo: si genera qui, si salva qui e si incolla sul portale. */
-function CodiceEbay({ verifica, mettiVerifica, dopo }: { verifica: string; mettiVerifica: (v: string) => void; dopo: () => void }) {
+/**
+ * Il codice con cui eBay verifica l'indirizzo: si genera, si copia, si salva qui e si incolla sul portale.
+ * Dopo il salvataggio resta a schermo finché la pagina è aperta: il server non lo rimanda mai indietro.
+ */
+function CodiceEbay({ salvato, daAmbiente, verifica, mettiVerifica, dopo }: { salvato: boolean; daAmbiente: boolean; verifica: string; mettiVerifica: (v: string) => void; dopo: () => void }) {
   const { occupato, fai } = useAzione();
   const di = useMessaggi();
   const nuovoCodice = (): void => { const v = Array.from(crypto.getRandomValues(new Uint8Array(30)), (b) => b.toString(16).padStart(2, '0')).join('').slice(0, 48); mettiVerifica(v); };
+  if (daAmbiente) return <p className="tenue">Codice di verifica impostato sul server: eBay può confermare l'indirizzo.</p>;
+  if (salvato && !verifica) {
+    return (
+      <p className="in-riga"><span className="tenue">Codice di verifica salvato: eBay può confermare l'indirizzo. Scoutly non lo mostra più: se non l'hai copiato, fanne uno nuovo.</span>
+        <Bottone piccolo tono="lieve" icona={RefreshCw} onClick={nuovoCodice}>Cambia il codice</Bottone></p>
+    );
+  }
   return (
     <>
-      <Campo nome="Codice di verifica" aiuto="Da 32 a 80 caratteri. Va salvato qui e incollato sul portale di eBay.">{(i, d) => <span className="con-azione"><Testo id={i} aria-describedby={d} spellCheck={false} value={verifica} onChange={(e) => mettiVerifica(e.target.value.trim())} /><Bottone piccolo tono="lieve" onClick={nuovoCodice}>Genera</Bottone></span>}</Campo>
+      <Campo nome="Codice di verifica" aiuto="Da 32 a 80 caratteri. Copialo e incollalo su eBay: quando lasci questa pagina Scoutly non lo mostra più.">{(i, d) => <span className="con-azione"><Testo id={i} aria-describedby={d} spellCheck={false} value={verifica} onChange={(e) => mettiVerifica(e.target.value.trim())} /><Bottone piccolo tono="lieve" onClick={nuovoCodice}>Genera</Bottone></span>}</Campo>
       {verifica.length >= 32 && <p className="in-riga"><Bottone piccolo icona={Copy} onClick={() => void copia(verifica).then((ok) => di(ok ? 'Codice copiato' : 'Copialo a mano', { male: !ok }))}>Copia il codice</Bottone>
-        <Bottone piccolo carica={occupato === 'verifica'} onClick={() => void fai('verifica', async () => { await api('/gestione/ebay/verifica', 'PUT', { verifica }); dopo(); }, 'Codice salvato: ora puoi salvare l\'indirizzo su eBay')}>Salva solo il codice</Bottone></p>}
+        <Bottone piccolo carica={occupato === 'verifica'} onClick={() => void fai('verifica', async () => { await api('/gestione/ebay/verifica', 'PUT', { verifica }); dopo(); }, salvato ? 'Codice cambiato: mettilo anche su eBay' : 'Codice salvato: incollalo su eBay')}>Salva solo il codice</Bottone></p>}
+      {salvato && verifica.length >= 32 && <p className="tenue">Se l'avevi già messo su eBay e lo cambi, cambialo anche lì.</p>}
     </>
   );
 }
@@ -205,26 +258,21 @@ function ChiaviEbay({ s, dopo }: { s: Stato['ebay']; dopo: () => void }) {
           {fermo && <Bottone piccolo icona={Play} carica={occupato === 'riprendi-ebay'} onClick={() => void fai('riprendi-ebay', async () => { await api('/gestione/ebay/riprendi', 'POST', {}); dopo(); }, 'eBay ripreso')}>Riprendi adesso</Bottone>}
           <p className="tenue">Indirizzo per le notifiche di cancellazione degli account (portale di eBay, «Alerts &amp; Notifications»):</p>
           <IndirizzoEbay endpoint={s.endpoint} />
-          {s.verifica ? <p className="tenue">Codice di verifica salvato: eBay può confermare l'indirizzo.</p> : (
-            <>
-              <p className="testo-male">Manca il codice di verifica: eBay non può confermare l'indirizzo e potrebbe sospendere le chiavi.</p>
-              <CodiceEbay verifica={verifica} mettiVerifica={mettiVerifica} dopo={dopo} />
-            </>
-          )}
+          {!s.verifica && <p className="testo-male">Manca il codice di verifica: eBay non può confermare l'indirizzo e potrebbe sospendere le chiavi.</p>}
+          <CodiceEbay salvato={s.verifica} daAmbiente={s.verificaDaAmbiente} verifica={verifica} mettiVerifica={mettiVerifica} dopo={dopo} />
         </div>
       ) : (
         <form onSubmit={(e) => { e.preventDefault(); void fai('ebay', async () => { await api('/gestione/ebay', 'PUT', { id, segreto, verifica }); mettiSegreto(''); dopo(); }, 'Chiavi di eBay salvate'); }}>
           <ol className="passaggi">
-            <li>Crea un account su <a href="https://developer.ebay.com/signin" target="_blank" rel="noreferrer noopener">developer.ebay.com<ExternalLink size={14} aria-hidden="true" /></a> e un'applicazione.</li>
-            <li>Genera un codice di verifica qui sotto, poi in «Alerts &amp; Notifications» scegli «Marketplace account deletion»: incolla l'indirizzo e il codice, e salva. Scoutly risponde da solo alla prova di eBay.
+            <li>Crea un account su <a href="https://developer.ebay.com/signin" target="_blank" rel="noreferrer noopener">developer.ebay.com<ExternalLink size={14} aria-hidden="true" /></a> e un keyset <strong>Production</strong>. Resta disattivato finché non fai il passo 2.</li>
+            <li>Qui sotto premi «Genera», «Copia il codice» e «Salva solo il codice». Sul portale apri «Notifications» sotto l'App ID e scegli «Marketplace Account Deletion»: la tua email (Save), poi «Edit», l'indirizzo e il codice, e salva. Scoutly risponde da solo alla prova di eBay.
               <IndirizzoEbay endpoint={s.endpoint} /></li>
             <li>In «Application Keys» copia App ID (Client ID) e Cert ID (Client Secret) di <strong>produzione</strong>.</li>
           </ol>
-          {s.verifica ? null : <CodiceEbay verifica={verifica} mettiVerifica={mettiVerifica} dopo={dopo} />}
+          <CodiceEbay salvato={s.verifica} daAmbiente={s.verificaDaAmbiente} verifica={verifica} mettiVerifica={mettiVerifica} dopo={dopo} />
           <Campo nome="App ID (Client ID)">{(i) => <Testo id={i} spellCheck={false} autoComplete="off" value={id} onChange={(e) => mettiId(e.target.value)} />}</Campo>
           <Campo nome="Cert ID (Client Secret)" aiuto="Resta cifrato sul server e non si rivede più.">{(i, d) => <Testo id={i} aria-describedby={d} type="password" autoComplete="off" spellCheck={false} value={segreto} onChange={(e) => mettiSegreto(e.target.value)} />}</Campo>
           <Bottone type="submit" tono="primo" icona={KeyRound} disabled={!id.trim() || !segreto.trim()} carica={occupato === 'ebay'}>Prova e salva le chiavi</Bottone>
-          {s.verifica && <p className="tenue">Il codice di verifica è già salvato.</p>}
         </form>
       )}
     </Blocco>
@@ -238,7 +286,7 @@ function Gestione() {
   const [indirizzo, mettiIndirizzo] = useState('');
   const [password, mettiPassword] = useState('');
   if (!s) return errore ? <Guasto errore={errore} riprova={ricarica} /> : <Attesa righe={3} alta />;
-  const dopo = (): void => aggiorna('/gestione', '/io', '/dashboard', '/marketplace', '/canali');
+  const dopo = (): void => aggiorna('/gestione', '/io', '/dashboard', '/marketplace', '/canali', '/telegram-gruppi');
   const togli = (cosa: 'telegram' | 'gmail'): void => void fai(`via-${cosa}`, async () => { await api(`/gestione/${cosa}`, 'DELETE'); dopo(); }, 'Scollegato');
   const fermo = s.vinted.stato !== 'attiva';
   return (
@@ -264,6 +312,7 @@ function Gestione() {
         )}
       </Blocco>
       <ChiaviEbay s={s.ebay} dopo={dopo} />
+      <AppTelegram s={s.telegramApp} dopo={dopo} />
       <Blocco titolo="Lettura di Vinted" sotto={`${s.vinted.oggi} pagine oggi (${s.vinted.dettagli} di singoli annunci), massimo ${s.vinted.massimo.toLocaleString('it-IT')}.`}>
         <p><span className={`bollo bollo-${fermo ? 'male' : 'bene'}`}>{fermo ? 'Ferma' : 'Attiva'}</span> {fermo ? `${s.vinted.motivo ?? ''}. ${s.vinted.finoA ? `Riprende da sola ${tra(s.vinted.finoA)}.` : 'Dopo tre stop in una settimana riparte solo a mano.'}` : 'Tutto regolare.'}</p>
         {fermo && <><p className="tenue">Prima apri Vinted dallo stesso collegamento e controlla che si veda normalmente. Se Vinted ha fermato le letture, insistere peggiora le cose.</p><Bottone icona={Play} carica={occupato === 'riprendi'} onClick={() => void fai('riprendi', async () => { await api('/gestione/vinted/riprendi', 'POST', {}); dopo(); }, 'Lettura ripresa')}>Riprendi adesso</Bottone></>}
@@ -289,7 +338,7 @@ function Informazioni() {
 export function Impostazioni({ io }: { io: Io }) {
   const { ancora } = usePercorso();
   const voci: { id: Scheda; nome: string }[] = [{ id: 'avvisi', nome: 'Avvisi' }, { id: 'orari', nome: 'Orari' }, { id: 'marketplace', nome: 'Marketplace' }, { id: 'account', nome: 'Account' }, ...(io.gestore ? [{ id: 'gestione' as const, nome: 'Gestione' }] : []), { id: 'informazioni', nome: 'Informazioni' }];
-  const scheda = ancora === 'subito' ? 'marketplace' : voci.find((v) => v.id === ancora)?.id ?? 'avvisi';
+  const scheda = ancora === 'subito' || ancora === 'telegram' ? 'marketplace' : voci.find((v) => v.id === ancora)?.id ?? 'avvisi';
   return (
     <>
       <Testata titolo="Impostazioni" />
@@ -297,7 +346,7 @@ export function Impostazioni({ io }: { io: Io }) {
       <div className="blocchi">
         {scheda === 'avvisi' && <Avvisi io={io} />}
         {scheda === 'orari' && <QuandoGuardare io={io} />}
-        {scheda === 'marketplace' && <Marketplace />}
+        {scheda === 'marketplace' && <Marketplace io={io} />}
         {scheda === 'account' && <Account io={io} />}
         {scheda === 'gestione' && <Gestione />}
         {scheda === 'informazioni' && <Informazioni />}

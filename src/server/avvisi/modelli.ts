@@ -10,7 +10,12 @@ export type Voce = {
   ricerche: string[]; motivi: Motivo[]; etichette: string[];
   /** Alta: corrisponde in pieno; media: in parte; bassa: da controllare. Si dice sempre, così si capisce perché è arrivato. */
   priorita?: Priorita | null;
+  /** Avviso urgente (0.6.0): quale invio è, su quanti. */
+  urgente?: { volta: number; volte: number };
 };
+
+/** La riga in testa agli urgenti: si riconosce a colpo d'occhio, e dice se è una ripetizione. */
+export const testaUrgente = (v: Voce): string => (v.urgente ? `🚨 URGENTE${v.urgente.volte > 1 ? ` (${v.urgente.volta} di ${v.urgente.volte})` : ''}` : '');
 
 const SEGNO: Record<Priorita, string> = { alta: '🟢', media: '🟡', bassa: '⚪' };
 export const priorita = (v: Voce): string => (v.priorita ? `${SEGNO[v.priorita]} ${NOME_PRIORITA[v.priorita]}` : '');
@@ -30,6 +35,7 @@ const perche = (v: Voce): string => (v.motivi.find((m) => m.tipo === 'dubbio') ?
 
 export function telegramSingolo(v: Voce): { html: string; pulsanti: Pulsante[][] } {
   const righe = [
+    ...(v.urgente ? [`<b>${h(testaUrgente(v))}</b>`] : []),
     `<b>${h(taglia(v.titolo, 200))}</b>`,
     `${v.tipo === 'ribasso' ? '📉 ' : ''}<b>${h(prezzoDi(v))}</b>`,
     h(dettagli(v)),
@@ -38,9 +44,11 @@ export function telegramSingolo(v: Voce): { html: string; pulsanti: Pulsante[][]
     h(`Ricerca: ${v.ricerche.join(', ')}`),
     h(perche(v)),
   ];
+  const vuota = v.urgente ? 4 : 3;
   return {
-    html: righe.filter((r, i) => r !== '' || i === 3).join('\n').replace(/\n{3,}/g, '\n\n'),
-    pulsanti: [[{ text: `Apri su ${NOME_FONTE[v.fonte]}`, url: v.url }], ...(v.riscontro ? [[{ text: '☆ Salva', callback_data: `sal:${v.riscontro}` }, { text: 'Non c\'entra', callback_data: `nc:${v.riscontro}` }]] : [])],
+    html: righe.filter((r, i) => r !== '' || i === vuota).join('\n').replace(/\n{3,}/g, '\n\n'),
+    // «Visto» ferma le ripetizioni di un urgente e lo stacca dalla cima della chat.
+    pulsanti: [[{ text: `Apri su ${NOME_FONTE[v.fonte]}`, url: v.url }], ...(v.riscontro ? [[...(v.urgente ? [{ text: '👀 Visto', callback_data: `vis:${v.riscontro}` }] : []), { text: '☆ Salva', callback_data: `sal:${v.riscontro}` }, { text: 'Non c\'entra', callback_data: `nc:${v.riscontro}` }]] : [])],
   };
 }
 
@@ -68,7 +76,8 @@ export type LinkEmail = { nonCentra: (riscontro: string) => string; disiscrivi: 
 export function emailAvvisi(voci: Voce[], l: LinkEmail): { oggetto: string; testo: string; html: string } {
   const prima = voci[0]!;
   const ricerche = [...new Set(voci.flatMap((v) => v.ricerche))];
-  const oggetto = voci.length === 1 ? `${taglia(prima.titolo, 90)}, ${euro(prima.prezzo, prima.valuta)}` : `${voci.length} annunci nuovi: ${taglia(ricerche.join(', '), 90)}`;
+  const urgente = voci.every((v) => v.urgente);
+  const oggetto = `${urgente ? '🚨 URGENTE: ' : ''}${voci.length === 1 ? `${taglia(prima.titolo, 90)}, ${euro(prima.prezzo, prima.valuta)}` : `${voci.length} annunci nuovi: ${taglia(ricerche.join(', '), 90)}`}`;
   const blocchi = voci.map((v) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #e6e3f7"><tr>
 <td width="96" valign="top" style="padding:16px 16px 16px 0">${v.foto ? `<a href="${h(v.url)}"><img src="${h(v.foto)}" width="96" height="128" alt="" style="display:block;border-radius:10px;object-fit:cover;background:#f1effc"></a>` : ''}</td>
 <td valign="top" style="padding:16px 0;font-size:15px;line-height:1.45">
@@ -81,7 +90,8 @@ ${v.riscontro ? `&nbsp; <a href="${h(l.nonCentra(v.riscontro))}" style="color:${
   const piede = l.disiscrivi ? `Ricevi questa email perché qualcuno ha aggiunto questo indirizzo a una sua ricerca su Scoutly e tu l'hai confermato. <a href="${h(l.disiscrivi)}" style="color:${VIOLA}">Non mandarmi più email</a>.` : 'Ricevi questa email da Scoutly, che gira sul computer di chi ti ha aggiunto. Per non riceverne più, chiedi a quella persona di togliere il tuo indirizzo.';
   const testo = [voci.length === 1 ? 'Un annuncio nuovo' : `${voci.length} annunci nuovi`, '',
     ...voci.flatMap((v) => [v.titolo, prezzoDi(v), dettagli(v), priorita(v), `Ricerca: ${v.ricerche.join(', ')}. ${perche(v)}`, v.url, '']), l.disiscrivi ? `Per non ricevere più email: ${l.disiscrivi}` : ''].filter((r, i, t) => r !== '' || t[i - 1] !== '').join('\n');
-  return { oggetto, testo, html: cornice(`<p style="margin:0 0 12px;font-size:17px">${voci.length === 1 ? 'È uscito un annuncio che cercavi.' : `Sono usciti ${voci.length} annunci che cercavi.`}</p>${blocchi}`, piede) };
+  const apertura = `${urgente ? '<strong style="color:#b42318">🚨 Urgente.</strong> ' : ''}${voci.length === 1 ? 'È uscito un annuncio che cercavi.' : `Sono usciti ${voci.length} annunci che cercavi.`}`;
+  return { oggetto, testo: urgente ? `🚨 URGENTE\n\n${testo}` : testo, html: cornice(`<p style="margin:0 0 12px;font-size:17px">${apertura}</p>${blocchi}`, piede) };
 }
 
 export function emailConferma(nome: string, codice: string, link: string | null): { oggetto: string; testo: string; html: string } {

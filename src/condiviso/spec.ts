@@ -3,7 +3,7 @@
 
 import { intervalloValido } from './orari.ts';
 import { elenco } from './testo.ts';
-import { CON_DESCRIZIONE, CONDIZIONI, FONTI, type Ambito, type Fonte, type Mercato, type Modo, type Spec } from './tipi.ts';
+import { CON_DESCRIZIONE, CONDIZIONI, FONTI, type Ambito, type Fonte, type Mercato, type Modo, type Spec, type Urgenza } from './tipi.ts';
 
 const AMBITI: readonly Ambito[] = ['titolo', 'descrizione', 'entrambi'];
 export const eAmbito = (v: unknown): v is Ambito => AMBITI.includes(v as Ambito);
@@ -36,6 +36,26 @@ export function pulisciMercato(grezzo: unknown, fonte: Fonte): Mercato {
   }
   if ((fonte === 'ebay' || fonte === 'wallapop') && (m.stato === 'nuovo' || m.stato === 'usato')) fuori.stato = m.stato;
   return fuori;
+}
+
+export const URGENZA_DI_SERIE: Urgenza = { attiva: false, sempre: true, parole: [], prezzoSotto: null, prezzoBasso: false, tutte: true, volte: 3, ogniMin: 5 };
+export const LIMITI_URGENZA = { volte: [1, 10], ogniMin: [1, 60] } as const;
+
+const tra = (v: unknown, [da, a]: readonly [number, number], serie: number): number => (Number.isInteger(v) && (v as number) >= da && (v as number) <= a ? (v as number) : serie);
+
+/** L'urgenza di una ricerca, con valori sensati. Le ricerche di prima della 0.6.0 non ne hanno: spenta. */
+export function pulisciUrgenza(grezza: unknown): Urgenza {
+  const u = (grezza && typeof grezza === 'object' ? grezza : {}) as Record<string, unknown>;
+  return {
+    attiva: u.attiva === true,
+    sempre: u.sempre !== false,
+    parole: voci(u.parole, 10),
+    prezzoSotto: prezzoValido(u.prezzoSotto),
+    prezzoBasso: u.prezzoBasso === true,
+    tutte: u.tutte !== false,
+    volte: tra(u.volte, LIMITI_URGENZA.volte, URGENZA_DI_SERIE.volte),
+    ogniMin: tra(u.ogniMin, LIMITI_URGENZA.ogniMin, URGENZA_DI_SERIE.ogniMin),
+  };
 }
 
 /**
@@ -75,6 +95,7 @@ export function aggiornaSpec(grezza: unknown): Spec {
     fonti: FONTI.filter((f) => (Array.isArray(g.fonti) ? (g.fonti as unknown[]).includes(f) : f === 'vinted')),
     link: typeof g.link === 'string' && g.link.startsWith('https://') ? g.link : null,
     mercati,
+    urgenza: pulisciUrgenza(g.urgenza),
   };
 }
 

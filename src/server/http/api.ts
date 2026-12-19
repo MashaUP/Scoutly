@@ -15,10 +15,11 @@ import { ErroreFonte } from '../fonti/errori.ts';
 import type { FiltroLetto } from '../fonti/vinted.ts';
 import { acquistato, annullaNonCentra, escludiParola, etichetta, etichetteUsate, ignora, nonCentra, salva, trovato } from '../motore/azioni.ts';
 import { FUSO_SERVER, riprendiFonte, statoFonte, usoOggi } from '../motore/fonti.ts';
+import { accedi, annullaAccesso, cercaInTutte, chiediCodice, elencoChat, password, scegliChat, scollega, statoGruppi } from '../motore/gruppi.ts';
 import { attesa } from '../motore/lettore.ts';
 import { indirizzoPersonale, provaImap } from '../motore/posta.ts';
 import {
-  ErroreRichiesta, aggiornaRicerca, azioneMultipla, cambiaStato, chiediAnteprima, controllaIntervallo, controllaOrari, controllaSpec, creaGruppo, duplicaRicerca, eAzioneMultipla,
+  ErroreRichiesta, aggiornaRicerca, azioneMultipla, cambiaStato, chiediAnteprima, controllaIntervallo, controllaOrari, controllaSpec, creaGruppo, duplicaRicerca, eAzioneMultipla, ordinaRicerche,
   eliminaGruppo, eliminaRicerca, fontiPronte, pagineRicerche, rinominaGruppo, ripianifica, ritmo, salvaRicerca,
 } from '../motore/ricerche.ts';
 import type { PaginaSalvata } from '../motore/valuta.ts';
@@ -49,9 +50,11 @@ export function creaApi(ctx: Contesto): Hono<Variabili> {
   api.get('/io', async (c) => {
     const u = c.get('utente');
     const s = await ctx.servizi();
-    const n = await ctx.db.uno<{ nuovi: number }>(`select count(distinct annuncio_id)::int as nuovi from riscontri where utente_id = $1 and esito = 'avviso' and not iniziale and visto_il is null and non_centra_il is null`, [u.id]);
+    const n = await ctx.db.uno<{ nuovi: number; urgenti: number }>(`select count(distinct annuncio_id)::int as nuovi,
+      count(distinct annuncio_id) filter (where urgente and salvato_il is null and ignorato_il is null and acquistato_il is null)::int as urgenti
+      from riscontri where utente_id = $1 and esito = 'avviso' and not iniziale and visto_il is null and non_centra_il is null`, [u.id]);
     return c.json({
-      nome: u.nome, email: ctx.cfg.modo === 'casa' ? null : u.email, gestore: u.ruolo === 'gestore', modo: ctx.cfg.modo, versione: ctx.versione, fuso: u.fuso, orari: u.orari, intervallo: u.intervallo, silenzioDa: u.silenzio_da, silenzioA: u.silenzio_a, nuovi: n!.nuovi,
+      nome: u.nome, email: ctx.cfg.modo === 'casa' ? null : u.email, gestore: u.ruolo === 'gestore', modo: ctx.cfg.modo, versione: ctx.versione, fuso: u.fuso, orari: u.orari, intervallo: u.intervallo, silenzioDa: u.silenzio_da, silenzioA: u.silenzio_a, nuovi: n!.nuovi, urgenti: n!.urgenti,
       servizi: { telegram: s.telegram !== null, email: s.gmail !== null && !s.gmailSoloLettura, ebay: s.ebay !== null }, push: (await chiaviPush(ctx)).pubblica,
       notifiche: { fermeFino: u.notifiche_ferme_fino && u.notifiche_ferme_fino > ctx.ora() ? u.notifiche_ferme_fino.toISOString() : null, riepilogoOra: u.riepilogo_ora, avvisaRibassi: u.avvisa_ribassi },
     });
@@ -96,6 +99,8 @@ export function creaApi(ctx: Contesto): Hono<Variabili> {
     if ((await corpo(c)).conferma !== 'cancella') throw new ErroreRichiesta('Conferma mancante.');
     const u = c.get('utente');
     const piani = await ctx.db.q<{ piano_id: string }>('select distinct rp.piano_id from ricerche_piani rp join ricerche r on r.id = rp.ricerca_id where r.utente_id = $1', [u.id]);
+    // L'accesso ai gruppi Telegram si chiude anche su Telegram: cancellare la riga non basterebbe.
+    await scollega(ctx, u.id);
     await esci(ctx, c);
     await ctx.db.q('delete from utenti where id = $1', [u.id]);
     await ctx.db.q('update piani p set prossimo_il = null where id = any($1::uuid[]) and not exists (select 1 from ricerche_piani rp where rp.piano_id = p.id)', [piani.map((p) => p.piano_id)]);
@@ -187,6 +192,14 @@ export function creaApi(ctx: Contesto): Hono<Variabili> {
     };
   };
   api.post('/ricerche', async (c) => c.json({ id: await salvaRicerca(ctx, c.get('utente').id, await datiRicerca(c)) }, 201));
+  // Prima di «/ricerche/:id»: «ordine» non è un id.
+  api.put('/ricerche/ordine', async (c) => {
+    const b = await corpo(c);
+    const ids = Array.isArray(b.ids) ? b.ids.filter((x): x is string => typeof x === 'string').slice(0, 500).map(uuid) : [];
+    if (!ids.length) throw new ErroreRichiesta('Manca l\'ordine delle ricerche.');
+    await ordinaRicerche(ctx, c.get('utente').id, ids);
+    return c.json({ ok: true });
+  });
   api.put('/ricerche/:id', async (c) => c.json({ id: await salvaRicerca(ctx, c.get('utente').id, await datiRicerca(c), uuid(c.req.param('id'))) }));
   api.delete('/ricerche/:id', async (c) => { await eliminaRicerca(ctx, c.get('utente').id, uuid(c.req.param('id'))); return c.json({ ok: true }); });
   // Rinominare, spostare in un gruppo, accendere o spegnere gli avvisi, senza toccare le regole.
@@ -311,6 +324,21 @@ export function creaApi(ctx: Contesto): Hono<Variabili> {
   api.put('/canali/:id', async (c) => { await canaleDiSerie(ctx, c.get('utente').id, uuid(c.req.param('id')), (await corpo(c)).diSerie === true); return c.json({ ok: true }); });
   api.delete('/canali/:id', async (c) => { await togliCanale(ctx, c.get('utente').id, uuid(c.req.param('id'))); return c.json({ ok: true }); });
 
+  // ── Gruppi Telegram (0.6.0): accesso con l'account della persona, poi la scelta dei gruppi ──────────────────────
+  api.get('/telegram-gruppi', async (c) => c.json(await statoGruppi(ctx, c.get('utente').id)));
+  api.post('/telegram-gruppi/codice', async (c) => { await chiediCodice(ctx, c.get('utente').id, testo((await corpo(c)).telefono, 40)); return c.json(await statoGruppi(ctx, c.get('utente').id)); });
+  api.post('/telegram-gruppi/accedi', async (c) => c.json(await accedi(ctx, c.get('utente').id, testo((await corpo(c)).codice, 20))));
+  api.post('/telegram-gruppi/password', async (c) => c.json(await password(ctx, c.get('utente').id, testo((await corpo(c)).password, 200))));
+  api.post('/telegram-gruppi/annulla', (c) => { annullaAccesso(ctx, c.get('utente').id); return c.json({ ok: true }); });
+  api.get('/telegram-gruppi/chat', async (c) => c.json({ voci: await elencoChat(ctx, c.get('utente').id) }));
+  api.put('/telegram-gruppi/chat', async (c) => {
+    const b = await corpo(c);
+    const ids = Array.isArray(b.ids) ? b.ids.filter((x): x is string => typeof x === 'string' && /^\d{1,20}$/.test(x)).slice(0, 200) : [];
+    return c.json({ scelte: await scegliChat(ctx, c.get('utente').id, ids) });
+  });
+  api.post('/telegram-gruppi/ricerche', async (c) => c.json({ fatte: await cercaInTutte(ctx, c.get('utente').id) }));
+  api.delete('/telegram-gruppi', async (c) => { await scollega(ctx, c.get('utente').id); return c.json({ ok: true }); });
+
   api.get('/diagnostica', async (c) => c.json(await diagnostica(ctx, c.get('utente'))));
   gestione(ctx, api);
   return api;
@@ -341,8 +369,12 @@ function gestione(ctx: Contesto, api: Hono<Variabili>): void {
       gmail: { pronto: s.gmail !== null, daAmbiente: ctx.cfg.gmail.indirizzo !== null, indirizzo: s.gmail?.indirizzo ?? null, soloLettura: s.gmailSoloLettura },
       vinted: { stato: f.stato, motivo: f.motivo, finoA: f.fino_a, ...(await usoOggi(ctx, 'vinted')), oggi: (await usoOggi(ctx, 'vinted')).pagine, massimo: ctx.cfg.vinted.pagineGiorno, dettagliMassimo: CONNETTORI.vinted.dettagliGiorno(ctx), stop: await ctx.db.q(`select quando, motivo from stop_fonti where fonte = 'vinted' order by quando desc limit 5`), fuso: FUSO_SERVER },
       ebay: {
-        pronto: s.ebay !== null, daAmbiente: ctx.cfg.ebay.id !== null, idCliente: s.ebay ? `${s.ebay.id.slice(0, 6)}…` : null, verifica: s.ebayVerifica !== null,
+        pronto: s.ebay !== null, daAmbiente: ctx.cfg.ebay.id !== null, idCliente: s.ebay ? `${s.ebay.id.slice(0, 6)}…` : null, verifica: s.ebayVerifica !== null, verificaDaAmbiente: ctx.cfg.ebay.tokenVerifica !== null,
         endpoint: `${ctx.cfg.url}/api/ebay/notifiche`, stato: e.stato, motivo: e.motivo, finoA: e.fino_a, ...(await usoOggi(ctx, 'ebay')), massimo: ctx.cfg.ebay.chiamateGiorno,
+      },
+      telegramApp: {
+        pronta: s.telegramApp !== null, daAmbiente: ctx.cfg.gruppiTelegram.id !== null, id: s.telegramApp ? `${String(s.telegramApp.id).slice(0, 3)}…` : null,
+        account: (await ctx.db.uno<{ n: number }>('select count(*)::int as n from telegram_account'))!.n,
       },
       numeri: n,
     });
@@ -397,6 +429,18 @@ function gestione(ctx: Contesto, api: Hono<Variabili>): void {
     if ((await statoFonte(ctx, 'ebay')).stato !== 'attiva') await riprendiFonte(ctx, 'ebay');
     return c.json({ ok: true });
   });
+  // L'app Telegram per i gruppi: id e hash da my.telegram.org. L'hash resta cifrato. Telegram la controlla al primo accesso.
+  api.put('/gestione/telegram-app', async (c) => {
+    const b = await corpo(c);
+    const id = testo(String(b.id ?? ''), 20).trim();
+    const hash = testo(b.hash, 64).trim().toLowerCase();
+    if (!/^\d{3,12}$/.test(id)) throw new ErroreRichiesta('L\'«App api_id» è un numero: copialo da my.telegram.org › API development tools.');
+    if (!/^[0-9a-f]{32}$/.test(hash)) throw new ErroreRichiesta('L\'«App api_hash» sono 32 caratteri tra cifre e lettere a-f: copialo da my.telegram.org.');
+    await scriviImpostazione(ctx, 'telegram_app_id', id);
+    await scriviImpostazione(ctx, 'telegram_app_hash', hash, true);
+    ctx.scordaServizi();
+    return c.json({ ok: true });
+  });
   api.put('/gestione/ebay/verifica', async (c) => {
     const verifica = testo((await corpo(c)).verifica, 80).trim();
     if (!/^[\w-]{32,80}$/.test(verifica)) throw new ErroreRichiesta('Il codice di verifica per eBay va da 32 a 80 caratteri: lettere, numeri, «_» e «-».');
@@ -409,6 +453,7 @@ function gestione(ctx: Contesto, api: Hono<Variabili>): void {
     if (s === 'telegram') await scriviImpostazione(ctx, 'telegram_token', null);
     else if (s === 'gmail') { await scriviImpostazione(ctx, 'gmail_indirizzo', null); await scriviImpostazione(ctx, 'gmail_password', null); await scriviImpostazione(ctx, 'gmail_solo_lettura', null); }
     else if (s === 'ebay') { for (const k of ['ebay_id', 'ebay_segreto', 'ebay_verifica']) await scriviImpostazione(ctx, k, null); scordaToken(); }
+    else if (s === 'telegram-app') { await scriviImpostazione(ctx, 'telegram_app_id', null); await scriviImpostazione(ctx, 'telegram_app_hash', null); }
     else throw new ErroreRichiesta('Servizio sconosciuto.', 404);
     ctx.scordaServizi();
     return c.json({ ok: true });

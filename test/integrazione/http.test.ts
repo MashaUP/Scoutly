@@ -269,7 +269,13 @@ describe('HTTP', () => {
       const { biscotto } = await entra();
       const r = await chiama(biscotto, 'GET', '/api/diagnostica');
       assert.deepEqual([r.stato, r.j.ruolo, r.j.modo], [200, 'gestore', 'server']);
-      assert.doesNotMatch(JSON.stringify(r.j), /@|Carcassonne|Capo|AAFinto|abcdabcd|postgres:/);
+      assert.doesNotMatch(JSON.stringify(r.j), /@|Carcassonne|Capo|AAFinto|abcdabcd|postgres:|verifica_finta|id-finto/);
+      // Dalla 0.6.0 ogni fonte ha il suo stato; per eBay si sa solo se chiavi e codice ci sono.
+      const fonti = r.j.fonti as Record<string, Record<string, unknown>>;
+      assert.deepEqual(Object.keys(fonti).sort(), ['ebay', 'subito', 'telegram', 'vinted']);
+      assert.deepEqual([fonti.ebay!.accesso, fonti.ebay!.chiavi, fonti.ebay!.codiceVerifica], ['api', true, true]);
+      assert.equal((fonti.subito!.posta as { collegata: boolean }).collegata, true);
+      assert.ok(Array.isArray(r.j.letture) && 'stato' in fonti.vinted!);
     });
   });
 });

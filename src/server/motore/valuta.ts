@@ -4,7 +4,8 @@
 import { giudicaPer } from '../../condiviso/confronto.ts';
 import { fineSilenzio, inSilenzio } from '../../condiviso/orari.ts';
 import { aggiornaSpec, notificaPer } from '../../condiviso/spec.ts';
-import type { AnnuncioLetto, Fonte, Giudizio, Spec, TipoCanale } from '../../condiviso/tipi.ts';
+import type { AnnuncioLetto, Fonte, Giudizio, Spec, TipoCanale, Urgenza } from '../../condiviso/tipi.ts';
+import { eUrgente } from '../../condiviso/urgenza.ts';
 import type { Contesto } from '../contesto.ts';
 import type { Db } from '../db.ts';
 import { connettore, type Dettaglio } from '../fonti/connettori.ts';
@@ -21,8 +22,14 @@ export type Iscritta = {
   /** Pausa degli avvisi decisa dalla persona: fino a quando. */
   ferme_fino: Date | null;
   avvisa_ribassi: boolean;
+  /** Il marketplace degli annunci e l'urgenza della ricerca (dalla 0.6.0). */
+  fonte: Fonte;
+  urgenza: Urgenza;
 };
-type RigaIscritta = Omit<Iscritta, 'avvisa'> & { spec: unknown; avviata_il: Date | null; notifiche: boolean };
+type RigaIscritta = Omit<Iscritta, 'avvisa' | 'fonte' | 'urgenza'> & { spec: unknown; avviata_il: Date | null; notifiche: boolean };
+/** Titolo e descrizione per le parole urgenti; se mancano si leggono dagli annunci salvati. */
+export type Testo = { titolo: string; descrizione?: string | null };
+type DaAvvisare = { annuncio: string; tipo: 'nuovo' | 'ribasso'; urgente: boolean };
 type RigaAnnuncio = { id: string; id_esterno: string; prezzo: number | null; nuovo: boolean; prima: number | null };
 
 /** eBay non entra nello storico dei prezzi: la sua licenza vieta di ricavarne andamenti. */
@@ -53,7 +60,7 @@ export async function salvaAnnunci(t: Db, fonte: Fonte, annunci: AnnuncioLetto[]
 
 const iscritta = (r: RigaIscritta, spec: Spec, fonte: Fonte): Iscritta => ({
   ricerca_id: r.ricerca_id, utente_id: r.utente_id, fuso: r.fuso, silenzio_da: r.silenzio_da, silenzio_a: r.silenzio_a,
-  avvisa: r.notifiche && notificaPer(spec, fonte), ferme_fino: r.ferme_fino, avvisa_ribassi: r.avvisa_ribassi,
+  avvisa: r.notifiche && notificaPer(spec, fonte), ferme_fino: r.ferme_fino, avvisa_ribassi: r.avvisa_ribassi, fonte, urgenza: spec.urgenza,
 });
 
 const ISCRITTE = `select r.id as ricerca_id, r.utente_id, r.spec, r.notifiche, u.fuso, u.silenzio_da, u.silenzio_a, u.notifiche_ferme_fino as ferme_fino, u.avvisa_ribassi`;
@@ -89,7 +96,7 @@ export async function registraPagina(ctx: Contesto, t: Db, pianoId: string, pagi
   const somma: Riepilogo = { nuovi: 0, avvisi: 0 };
   for (const { r, i, g, attese } of giudizi) {
     const iniziale = opzioni.iniziale === true || !r.avviata_il;
-    const e = await registraGiudizi(ctx, t, i, g.map((x) => ({ riga: salvati.get(x.a.id)!, g: x.g })), iniziale);
+    const e = await registraGiudizi(ctx, t, i, g.map((x) => ({ riga: salvati.get(x.a.id)!, g: x.g, testo: conDescrizione(x.a) })), iniziale);
     somma.nuovi += e.nuovi;
     somma.avvisi += e.avvisi;
     // Questi si decidono dopo aver letto la descrizione. Se la ricerca li conosce già, non servono.
@@ -103,21 +110,24 @@ export async function registraPagina(ctx: Contesto, t: Db, pianoId: string, pagi
 }
 
 /** Scrive gli esiti di una ricerca e mette in coda gli avvisi per quelli nuovi. */
-export async function registraGiudizi(ctx: Contesto, t: Db, i: Iscritta, trovati: { riga: RigaAnnuncio; g: Giudizio }[], iniziale: boolean): Promise<Riepilogo> {
+export async function registraGiudizi(ctx: Contesto, t: Db, i: Iscritta, trovati: { riga: RigaAnnuncio; g: Giudizio; testo?: Testo }[], iniziale: boolean): Promise<Riepilogo> {
   const ora = ctx.ora();
   if (!trovati.length) return { nuovi: 0, avvisi: 0 };
+  const urgente = await giudiceUrgenza(t, i, trovati, ora);
   type Prima = { annuncio_id: string; esito: string; non_centra_il: Date | null; salvato_il: Date | null; ignorato_il: Date | null; acquistato_il: Date | null };
   const gia = new Map((await t.q<Prima>('select annuncio_id, esito, non_centra_il, salvato_il, ignorato_il, acquistato_il from riscontri where ricerca_id = $1 and annuncio_id = any($2::uuid[])', [i.ricerca_id, trovati.map((x) => x.riga.id)])).map((r) => [r.annuncio_id, r]));
   let nuovi = 0;
-  const avvisare: { annuncio: string; tipo: 'nuovo' | 'ribasso' }[] = [];
+  const avvisare: DaAvvisare[] = [];
   for (const { riga, g } of trovati) {
     const prima = gia.get(riga.id);
     const campi = [g.esito, g.corrispondenza, g.punti, JSON.stringify(g.motivi), g.etichette];
+    // Urgente solo un annuncio che avvisa: uno scartato o da controllare non insiste.
+    const urg = g.esito === 'avviso' && await urgente(riga);
     if (!prima) {
-      await t.q(`insert into riscontri (utente_id, ricerca_id, annuncio_id, esito, corrispondenza, punti, motivi, etichette, iniziale, trovato_il, visto_il)
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict (ricerca_id, annuncio_id) do nothing`, [i.utente_id, i.ricerca_id, riga.id, ...campi, iniziale, ora, iniziale ? ora : null]);
+      await t.q(`insert into riscontri (utente_id, ricerca_id, annuncio_id, esito, corrispondenza, punti, motivi, etichette, iniziale, trovato_il, visto_il, urgente)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) on conflict (ricerca_id, annuncio_id) do nothing`, [i.utente_id, i.ricerca_id, riga.id, ...campi, iniziale, ora, iniziale ? ora : null, urg && !iniziale]);
       if (!iniziale && g.esito !== 'scartato') nuovi++;
-      if (!iniziale && g.esito === 'avviso') avvisare.push({ annuncio: riga.id, tipo: 'nuovo' });
+      if (!iniziale && g.esito === 'avviso') avvisare.push({ annuncio: riga.id, tipo: 'nuovo', urgente: urg });
     } else if (riga.prima !== null && riga.prezzo !== null && riga.prima !== riga.prezzo) {
       // Il prezzo è cambiato: un annuncio prima troppo caro può essere diventato giusto.
       const fermo = prima.non_centra_il !== null || prima.ignorato_il !== null || prima.acquistato_il !== null;
@@ -125,10 +135,11 @@ export async function registraGiudizi(ctx: Contesto, t: Db, i: Iscritta, trovati
       // Un preferito che scende di prezzo si segnala sempre, se la persona lo vuole.
       const preferito = !ribasso && riga.prezzo < riga.prima && prima.salvato_il !== null && !fermo && !iniziale && i.avvisa_ribassi;
       await t.q(`update riscontri set esito = $3, corrispondenza = $4, punti = $5, motivi = $6, etichette = $7,
-        ribasso = case when $8 or $10 then true else ribasso end, trovato_il = case when $8 then $9 else trovato_il end, visto_il = case when $8 or $10 then null else visto_il end, iniziale = case when $8 then false else iniziale end
-        where ricerca_id = $1 and annuncio_id = $2`, [i.ricerca_id, riga.id, ...campi, ribasso, ora, preferito]);
-      if (ribasso) { nuovi++; avvisare.push({ annuncio: riga.id, tipo: 'ribasso' }); }
-      if (preferito) avvisare.push({ annuncio: riga.id, tipo: 'ribasso' });
+        ribasso = case when $8 or $10 then true else ribasso end, trovato_il = case when $8 then $9 else trovato_il end, visto_il = case when $8 or $10 then null else visto_il end, iniziale = case when $8 then false else iniziale end,
+        urgente = case when ($8 or $10) and $11 then true else urgente end
+        where ricerca_id = $1 and annuncio_id = $2`, [i.ricerca_id, riga.id, ...campi, ribasso, ora, preferito, urg]);
+      if (ribasso) { nuovi++; avvisare.push({ annuncio: riga.id, tipo: 'ribasso', urgente: urg }); }
+      if (preferito) avvisare.push({ annuncio: riga.id, tipo: 'ribasso', urgente: urg });
     }
   }
   return { nuovi, avvisi: avvisare.length ? await accodaAvvisi(ctx, t, i, avvisare) : 0 };
@@ -138,30 +149,66 @@ export async function registraGiudizi(ctx: Contesto, t: Db, i: Iscritta, trovati
  * Un avviso per annuncio e canale. Se lo stesso annuncio va bene per due ricerche della stessa persona, l'avviso è uno e le elenca.
  * Con gli avvisi spenti (ricerca, marketplace) o in pausa, gli annunci restano in Scoutly ma non parte niente.
  */
-async function accodaAvvisi(ctx: Contesto, t: Db, i: Iscritta, annunci: { annuncio: string; tipo: 'nuovo' | 'ribasso' }[]): Promise<number> {
+async function accodaAvvisi(ctx: Contesto, t: Db, i: Iscritta, tutti: DaAvvisare[]): Promise<number> {
   const ora = ctx.ora();
-  if (!i.avvisa || (i.ferme_fino && i.ferme_fino > ora)) return 0;
+  if (!i.avvisa) return 0;
+  // La pausa la decide la persona; gli urgenti passano lo stesso, come le ore di silenzio.
+  const annunci = i.ferme_fino && i.ferme_fino > ora ? tutti.filter((a) => a.urgente) : tutti;
+  if (!annunci.length) return 0;
   const scelti = await t.q<{ id: string; tipo: TipoCanale }>(`select c.id, c.tipo from canali c where c.utente_id = $1 and c.stato = 'attivo'
     and (c.id in (select canale_id from ricerche_canali where ricerca_id = $2) or (c.di_serie and not exists (select 1 from ricerche_canali where ricerca_id = $2)))`, [i.utente_id, i.ricerca_id]);
   const zitti = inSilenzio(i.silenzio_da, i.silenzio_a, i.fuso, ora);
   for (const c of scelti) {
-    // L'email non suona: le ore di silenzio valgono per telefono e browser.
-    const quando = zitti && c.tipo !== 'email' ? fineSilenzio(i.silenzio_a!, i.fuso, ora) : ora;
+    // L'email non suona: le ore di silenzio valgono per telefono e browser. Gli urgenti suonano anche di notte.
+    const dopoSilenzio = zitti && c.tipo !== 'email' ? fineSilenzio(i.silenzio_a!, i.fuso, ora) : ora;
     for (const a of annunci) {
+      const quando = a.urgente ? ora : dopoSilenzio;
+      // Si ripetono su Telegram e nel browser; l'email parte una volta sola, subito.
+      const volte = a.urgente && c.tipo !== 'email' ? i.urgenza.volte : 1;
       // Un nuovo ribasso dello stesso annuncio rimette in fila l'avviso già partito; un annuncio nuovo, mai.
-      await t.q(`insert into avvisi (utente_id, canale_id, annuncio_id, ricerche, tipo, prossimo_il, creato_il) values ($1, $2, $3, array[$4]::uuid[], $5, $6, $7)
+      // Se lo stesso annuncio aspetta già (per un'altra ricerca, o la fine del silenzio), un'urgenza lo anticipa e non si perde.
+      await t.q(`insert into avvisi (utente_id, canale_id, annuncio_id, ricerche, tipo, prossimo_il, creato_il, urgente, volte, ogni_min) values ($1, $2, $3, array[$4]::uuid[], $5, $6, $7, $8, $9, $10)
         on conflict (canale_id, annuncio_id, tipo) do update set
           ricerche = case when avvisi.stato = 'in_attesa' then (select array_agg(distinct x) from unnest(avvisi.ricerche || excluded.ricerche) x) else excluded.ricerche end,
-          prossimo_il = case when avvisi.stato = 'in_attesa' then avvisi.prossimo_il else excluded.prossimo_il end,
+          prossimo_il = case when avvisi.stato <> 'in_attesa' then excluded.prossimo_il when excluded.urgente then least(avvisi.prossimo_il, excluded.prossimo_il) else avvisi.prossimo_il end,
           creato_il = case when avvisi.stato = 'in_attesa' then avvisi.creato_il else excluded.creato_il end,
           tentativi = case when avvisi.stato = 'in_attesa' then avvisi.tentativi else 0 end,
           errore = case when avvisi.stato = 'in_attesa' then avvisi.errore else null end,
+          urgente = case when avvisi.stato = 'in_attesa' then avvisi.urgente or excluded.urgente else excluded.urgente end,
+          volte = case when avvisi.stato = 'in_attesa' then greatest(avvisi.volte, excluded.volte) else excluded.volte end,
+          ogni_min = case when excluded.urgente then excluded.ogni_min else avvisi.ogni_min end,
+          volta = case when avvisi.stato = 'in_attesa' then avvisi.volta else 1 end,
           stato = 'in_attesa'
         where avvisi.stato = 'in_attesa' or (excluded.tipo = 'ribasso' and avvisi.stato in ('inviato', 'fallito', 'annullato'))`,
-      [i.utente_id, c.id, a.annuncio, i.ricerca_id, a.tipo, quando, ora]);
+      [i.utente_id, c.id, a.annuncio, i.ricerca_id, a.tipo, quando, ora, a.urgente, volte, a.urgente ? i.urgenza.ogniMin : 0]);
     }
   }
   return annunci.length;
+}
+
+/**
+ * Per una ricerca, la funzione che dice se un annuncio è urgente. Prepara una volta sola quello che serve:
+ * il «prezzo basso» (come nella pagina degli annunci: almeno 8 annunci in 60 giorni, il 75% della mediana) e i testi.
+ */
+async function giudiceUrgenza(t: Db, i: Iscritta, trovati: { riga: RigaAnnuncio; testo?: Testo }[], ora: Date): Promise<(riga: RigaAnnuncio) => Promise<boolean>> {
+  const u = i.urgenza;
+  if (!u.attiva) return async () => false;
+  if (u.sempre) return async () => true;
+  let soglia: number | null = null;
+  if (u.prezzoBasso && i.fonte !== 'ebay') {
+    const m = await t.uno<{ mediana: number | null; n: number }>(`select percentile_cont(0.5) within group (order by a.prezzo) as mediana, count(*)::int as n from riscontri r join annunci a on a.id = r.annuncio_id
+      where r.ricerca_id = $1 and a.fonte <> 'ebay' and r.esito in ('avviso', 'controllare') and r.non_centra_il is null and a.prezzo is not null and r.trovato_il > $2`, [i.ricerca_id, new Date(ora.getTime() - 60 * 86_400_000)]);
+    soglia = m && m.n >= 8 && m.mediana !== null ? 0.75 * m.mediana : null;
+  }
+  const testi = new Map(trovati.filter((x) => x.testo).map((x) => [x.riga.id, x.testo!] as const));
+  const mancano = trovati.filter((x) => !x.testo).map((x) => x.riga.id);
+  if (u.parole.length && mancano.length) {
+    for (const r of await t.q<{ id: string; titolo: string; descrizione: string | null }>('select id, titolo, descrizione from annunci where id = any($1::uuid[])', [mancano])) testi.set(r.id, r);
+  }
+  return async (riga) => {
+    const testo = testi.get(riga.id);
+    return eUrgente(u, { fonte: i.fonte, titolo: testo?.titolo ?? '', descrizione: testo?.descrizione ?? null, prezzo: riga.prezzo }, soglia !== null && riga.prezzo !== null && riga.prezzo <= soglia);
+  };
 }
 
 /**
@@ -193,7 +240,7 @@ export async function registraDettaglio(ctx: Contesto, t: Db, annuncioId: string
     const g = giudicaPer(spec, a.fonte, { titolo: a.titolo, prezzo: a.prezzo, prezzoTotale: a.prezzo_totale, condizione: a.condizione, valuta: a.valuta, vendita: a.vendita, descrizione: a.descrizione ?? '' });
     if (g.corrispondenza === 'estranea') continue;
     const iniziale = attese.find((x) => x.ricerca_id === r.ricerca_id)!.iniziale;
-    const e = await registraGiudizi(ctx, t, iscritta(r, spec, a.fonte), [{ riga: { id: a.id, id_esterno: a.id_esterno, prezzo: a.prezzo, nuovo: true, prima: null }, g }], iniziale);
+    const e = await registraGiudizi(ctx, t, iscritta(r, spec, a.fonte), [{ riga: { id: a.id, id_esterno: a.id_esterno, prezzo: a.prezzo, nuovo: true, prima: null }, g, testo: { titolo: a.titolo, descrizione: a.descrizione } }], iniziale);
     somma.nuovi += e.nuovi;
     somma.avvisi += e.avvisi;
   }

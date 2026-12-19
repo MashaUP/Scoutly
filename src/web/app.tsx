@@ -31,8 +31,9 @@ function Dentro({ io }: { io: Io }) {
     if (cerca.has('nuova')) vai(conParametri({ nuova: null }), true);
   }, [cerca]);
   useEffect(() => {
-    document.title = `${io.nuovi ? `(${io.nuovi}) ` : ''}${TITOLI[sezione] ?? 'Pagina'} | Scoutly`;
-  }, [sezione, io.nuovi]);
+    // Con un urgente da guardare la scheda del browser lo dice per prima.
+    document.title = `${io.urgenti ? '🚨 ' : ''}${io.nuovi ? `(${io.nuovi}) ` : ''}${TITOLI[sezione] ?? 'Pagina'} | Scoutly`;
+  }, [sezione, io.nuovi, io.urgenti]);
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return undefined;
     const ascolta = (e: MessageEvent<{ vai?: string }>): void => { if (e.data?.vai?.startsWith('/')) vai(e.data.vai); };

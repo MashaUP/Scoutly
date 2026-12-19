@@ -1,6 +1,6 @@
 {
   "name": "scoutly",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Scoutly: cerca una volta sola, controlla lui. Ricerche passive sui marketplace dell'usato con avvisi.",
   "type": "module",
@@ -31,6 +31,7 @@
     "mailparser": "3.15.5",
     "nodemailer": "10.6.7",
     "pg": "8.23.1",
+    "teleproto": "1.237.0",
     "web-push": "4.0.0"
   },
   "devDependencies": {

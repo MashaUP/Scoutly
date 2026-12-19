@@ -71,14 +71,16 @@ export function Privacy() {
         <li>Le tue ricerche, gli orari, i canali dove vuoi gli avvisi e gli annunci che hai salvato o segnato.</li>
         <li>Degli annunci: titolo, descrizione, prezzo, marca, taglia, condizione, luogo, foto e link. Niente su chi vende.</li>
         <li>Se inoltri gli avvisi email di Subito: il numero di annunci letti in ogni email inoltrata. Il testo dell'email non si conserva nel database; l'email resta nella casella di Scoutly al massimo una settimana dopo la lettura.</li>
+        <li>Se colleghi i gruppi Telegram: l'accesso al tuo account Telegram, cifrato, il tuo nome su Telegram e i nomi dei gruppi che scegli. Dei messaggi resta solo quello che corrisponde a una tua ricerca: testo e link, niente su chi l'ha scritto. Il numero di telefono serve solo per entrare e non si conserva.</li>
       </ul>
       <h2>Per quanto</h2>
       <ul>
         <li>Annunci scartati: sette giorni. Annunci che il marketplace non mostra più: trenta giorni, poi resta solo il numero per non avvisarti due volte. Quelli salvati nei preferiti restano finché li togli.</li>
         <li>Tutto il resto finché tieni l'account. «Cancella il mio account» elimina tutto subito; le copie di sicurezza si rinnovano entro trenta giorni.</li>
+        <li>L'accesso ai gruppi Telegram finché non scolleghi: «Scollega» lo chiude anche su Telegram e lo cancella. Puoi chiuderlo anche da Telegram, in Impostazioni › Dispositivi.</li>
       </ul>
       <h2>Chi altro li vede</h2>
-      <p>Solo i servizi che servono a far arrivare gli avvisi, e solo se li usi: Google per entrare e per le email, Telegram, il servizio di notifica del tuo browser. I marketplace ricevono le parole cercate, senza sapere chi le cerca.</p>
+      <p>Solo i servizi che servono a far arrivare gli avvisi, e solo se li usi: Google per entrare e per le email, Telegram, il servizio di notifica del tuo browser. I marketplace ricevono le parole cercate, senza sapere chi le cerca. Per i gruppi Telegram, Telegram vede che Scoutly legge con il tuo account, come un dispositivo in più.</p>
       <h2>I tuoi diritti</h2>
       <p>Da Impostazioni, Account puoi scaricare i tuoi dati e cancellarli. Puoi anche chiedere accesso, correzione e limitazione, e rivolgerti al Garante per la protezione dei dati personali.</p>
     </Foglio>
@@ -90,7 +92,7 @@ export function Termini() {
     <Foglio testo>
       <h1>Condizioni d'uso</h1>
       <h2>Cosa fa</h2>
-      <p>Scoutly controlla annunci pubblici per te e ti avvisa. Non compra, non vende, non tratta e non scrive a nessuno. Non è collegato a Vinted, Subito, eBay o altri marketplace, e non è approvato da loro.</p>
+      <p>Scoutly controlla annunci pubblici per te, e se li colleghi i gruppi Telegram dove sei già, e ti avvisa. Non compra, non vende, non tratta e non scrive a nessuno. Non è collegato a Vinted, Subito, eBay, Telegram o altri marketplace, e non è approvato da loro.</p>
       <h2>Cosa non può garantire</h2>
       <p>Un annuncio può sfuggire, arrivare in ritardo, essere già venduto o descritto male. Prezzo e disponibilità che contano sono quelli sul marketplace. Se un marketplace chiede di fermarsi, Scoutly si ferma.</p>
       <h2>Cosa ti chiede</h2>

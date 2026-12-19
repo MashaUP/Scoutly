@@ -30,12 +30,15 @@ const STATO_SQL = (r: string): string => `case when ${r}.acquistato_il is not nu
 const CAMPI = (r = 'r'): string => `${r}.id, ${r}.ricerca_id as "ricercaId", a.fonte, a.titolo, a.url, a.prezzo, a.prezzo_totale as "prezzoTotale", a.prezzo_prima as "prezzoPrima", a.valuta, a.marca, a.taglia, a.condizione, a.foto,
   ${r}.esito, ${r}.corrispondenza, ${r}.punti, ${r}.motivi, ${r}.etichette, ${r}.iniziale, ${r}.ribasso, ${r}.trovato_il as "trovatoIl", ${r}.visto_il is not null as visto, ${r}.salvato_il is not null as salvato,
   ${r}.non_centra_il is not null as "nonCentra", ${r}.parola_esclusa as "parolaEsclusa", ${r}.ignorato_il is not null as ignorato, ${r}.acquistato_il is not null as acquistato, ${r}.tag,
-  ${STATO_SQL(r)} as stato, ${PRIORITA_SQL(r)} as priorita, a.disponibilita, a.disponibilita_il as "disponibilitaIl", a.pubblicato_il as "pubblicatoIl", a.luogo, a.vendita, a.ricontrollato_il as "aggiornatoIl"`;
+  ${STATO_SQL(r)} as stato, ${PRIORITA_SQL(r)} as priorita, a.disponibilita, a.disponibilita_il as "disponibilitaIl", a.pubblicato_il as "pubblicatoIl", a.luogo, a.vendita, a.ricontrollato_il as "aggiornatoIl",
+  ${r}.urgente`;
 
-export type Vista = 'nuovi' | 'avvisi' | 'controllare' | 'scartati' | 'preferiti' | 'tutti' | 'ignorati' | 'acquistati';
+export type Vista = 'nuovi' | 'urgenti' | 'avvisi' | 'controllare' | 'scartati' | 'preferiti' | 'tutti' | 'ignorati' | 'acquistati';
 const VIVO = 'r.non_centra_il is null and r.ignorato_il is null';
 const VISTE: Record<Vista, string> = {
   nuovi: `r.esito = 'avviso' and not r.iniziale and r.visto_il is null and ${VIVO}`,
+  // Gli urgenti ancora da guardare: quelli che fanno suonare il telefono finché non li vedi.
+  urgenti: `r.urgente and r.esito = 'avviso' and r.visto_il is null and r.salvato_il is null and r.acquistato_il is null and ${VIVO}`,
   avvisi: `r.esito = 'avviso' and ${VIVO}`,
   controllare: `r.esito = 'controllare' and ${VIVO}`,
   scartati: `(r.esito = 'scartato' or r.non_centra_il is not null)`,
@@ -152,14 +155,15 @@ export async function ricerche(ctx: Contesto, u: Utente, id: string | null = nul
       (select count(*)::int from riscontri x where x.ricerca_id = r.id and x.esito = 'avviso' and x.non_centra_il is null and x.ignorato_il is null) as trovati,
       (select count(*)::int from riscontri x where x.ricerca_id = r.id and x.esito = 'controllare' and x.non_centra_il is null and x.ignorato_il is null) as controllare,
       (select count(*)::int from attese_descrizione d where d.ricerca_id = r.id) as attese,
-      coalesce((select jsonb_object_agg(q.fonte, q.ultimo) from (select q.fonte, max(q.ultimo_il) as ultimo from ricerche_piani rp join piani q on q.id = rp.piano_id where rp.ricerca_id = r.id and q.ultimo_il is not null group by q.fonte) q), '{}') as "perFonte",
+      coalesce((select jsonb_object_agg(q.fonte, q.ultimo) from (select q.fonte, max(q.ultimo_il) as ultimo from ricerche_piani rp join piani q on q.id = rp.piano_id where rp.ricerca_id = r.id and q.ultimo_il is not null group by q.fonte) q), '{}')
+        || coalesce((select jsonb_build_object('telegram', t.letto_il) from telegram_account t where t.utente_id = r.utente_id and t.letto_il is not null), '{}') as "perFonte",
       p.ultimo, p.prossimo, coalesce(p.pronta, true) as pronta, coalesce(p.persi, false) as "forsePersi",
       coalesce((select array_agg(distinct f->>'nome') from ricerche_piani rp join piani q on q.id = rp.piano_id, jsonb_array_elements(q.filtri) f where rp.ricerca_id = r.id and f->>'chiave' not in ('query', 'priceTo', 'priceFrom')), '{}') as filtri,
       (select a.foto from riscontri x join annunci a on a.id = x.annuncio_id where x.ricerca_id = r.id and x.esito = 'avviso' and a.foto is not null and not a.svuotato order by x.trovato_il desc, x.punti desc limit 1) as foto
     from ricerche r left join gruppi g on g.id = r.gruppo_id
     left join lateral (select max(q.ultimo_il) as ultimo, min(q.prossimo_il) as prossimo, bool_and(rp.avviata_il is not null) as pronta, bool_or(q.forse_persi) as persi
       from ricerche_piani rp join piani q on q.id = rp.piano_id where rp.ricerca_id = r.id) p on true
-    where r.utente_id = $1 and ($2::uuid is null or r.id = $2) order by (r.stato = 'attiva') desc, g.ordine nulls last, g.nome nulls last, r.creata_il desc`, [u.id, id, u.orari, u.intervallo]);
+    where r.utente_id = $1 and ($2::uuid is null or r.id = $2) order by g.ordine nulls last, g.nome nulls last, r.ordine, r.creata_il desc`, [u.id, id, u.orari, u.intervallo]);
   // Se il tetto di un marketplace non basta per tutte, chi chiede di più lo deve sapere.
   const giri = new Map<string, number | null>();
   for (const f of FONTI_LETTE) giri.set(f, (await ritmo(ctx.db, f, pagineRicerche(ctx, f))).giri);
@@ -173,6 +177,10 @@ export async function ricerche(ctx: Contesto, u: Utente, id: string | null = nul
 export type StatoMarketplace = {
   id: Fonte; nome: string; accesso: Accesso; stato: string; statoMercato: StatoMercato; motivo: string | null; finoA: string | null; accesa: boolean; ultima: string | null; nota: string;
   oggi: number | null; tetto: number | null; dettagliFermi: string | null;
+  /** Solo Subito: gli avvisi email inoltrati, che arrivano anche quando le pagine sono rifiutate. */
+  email: { ultima: string | null } | null;
+  /** Solo Telegram: quanti gruppi sono scelti e quanti non si leggono più. */
+  gruppi: { scelti: number; guasti: number } | null;
 };
 
 /** Lo stato di ogni marketplace, come chiesto: attivo, in pausa, sta controllando, non disponibile, errore, accesso da rifare, non configurato. */
@@ -184,23 +192,46 @@ export async function marketplace(ctx: Contesto, u: Utente): Promise<StatoMarket
     const c = connettore(id);
     const accesa = !u.fonti_spente.includes(id);
     const inCorso = c ? (await ctx.db.uno<{ n: number }>(`select count(*)::int as n from letture where fonte = $1 and stato = 'in_corso'`, [id]))!.n > 0 : false;
+    // Subito ha una seconda strada: le email inoltrate. Se arrivano, Subito funziona anche con le pagine rifiutate.
+    const posta = id === 'subito' && servizi.gmail ? await ctx.db.uno<{ ultima: Date | null; qualsiasi: Date | null }>(`select max(ricevuta_il) filter (where tipo = 'annunci') as ultima, max(ricevuta_il) as qualsiasi
+      from posta where utente_id = $1 and tipo in ('annunci', 'conferma', 'non_riconosciuta') and ricevuta_il > $2`, [u.id, new Date(ctx.ora().getTime() - 30 * 86_400_000)]) : null;
+    const email = posta?.qualsiasi ? { ultima: posta.ultima?.toISOString() ?? null } : null;
+    // Telegram non legge pagine: dipende dall'app di chi gestisce, dall'account della persona e dai gruppi scelti.
+    const tg = id === 'telegram' ? await ctx.db.uno<{ stato: string; motivo: string | null; letto_il: Date | null; scelti: number; guasti: number }>(`select a.stato, a.motivo, a.letto_il,
+        (select count(*)::int from telegram_chat c where c.utente_id = a.utente_id) as scelti, (select count(*)::int from telegram_chat c where c.utente_id = a.utente_id and c.errore is not null) as guasti
+      from telegram_account a where a.utente_id = $1`, [u.id]) : null;
     let statoMercato: StatoMercato;
+    let motivoTelegram: string | null = null;
     const stato: string = f.stato;
-    if (id === 'wallapop') statoMercato = 'solo_link';
+    if (id === 'telegram') {
+      if (!servizi.telegramApp) { statoMercato = 'non_configurato'; motivoTelegram = 'Chi gestisce Scoutly deve prima registrare l\'app Telegram.'; }
+      else if (!accesa) statoMercato = 'in_pausa';
+      else if (!tg) { statoMercato = 'non_configurato'; motivoTelegram = 'Collega il tuo account Telegram e scegli i gruppi.'; }
+      else if (tg.stato === 'da_rifare') { statoMercato = 'autenticazione'; motivoTelegram = tg.motivo ?? 'Telegram ha chiuso l\'accesso di Scoutly: collegalo di nuovo.'; }
+      else if (!tg.scelti) { statoMercato = 'non_configurato'; motivoTelegram = 'Scegli i gruppi da leggere.'; }
+      else if (tg.motivo) { statoMercato = 'errore'; motivoTelegram = tg.motivo; }
+      else statoMercato = 'attivo';
+    } else if (id === 'wallapop') statoMercato = 'solo_link';
     else if (!accesa) statoMercato = 'in_pausa';
     else if (f.dati.autenticazione) statoMercato = 'autenticazione';
-    else if (f.stato === 'ferma' || f.stato === 'manuale') statoMercato = 'non_disponibile';
+    else if (f.stato === 'ferma' || f.stato === 'manuale') statoMercato = email ? 'attivo' : 'non_disponibile';
     else if (f.stato === 'spenta') statoMercato = 'in_pausa';
     else if (f.stato === 'pausa') statoMercato = /numero di letture|pagine di oggi/.test(f.motivo ?? '') ? 'in_pausa' : 'errore';
     else if (inCorso) statoMercato = 'in_esecuzione';
     else statoMercato = f.errori_di_fila > 0 ? 'errore' : 'attivo';
     const uso = c ? await usoOggi(ctx, id) : null;
+    const minuti = Math.round(ctx.cfg.gruppiTelegram.ogniSec / 60);
     voci.push({
-      id, nome: NOME_FONTE[id], accesso: id === 'ebay' ? (servizi.ebay ? 'api' : 'pagina') : ACCESSO[id], stato, statoMercato, motivo: id === 'subito' && f.errori_di_fila > 0 ? f.motivo : (f.stato === 'attiva' && !f.dati.autenticazione ? null : f.motivo), finoA: f.fino_a?.toISOString() ?? null,
-      accesa, ultima: f.ultimo_successo?.toISOString() ?? null,
-      nota: { vinted: 'Cerca da solo, negli orari scelti', ebay: servizi.ebay ? 'Cerca con l\'interfaccia ufficiale di eBay' : 'Cerca da solo, negli orari scelti', subito: 'Cerca da solo, negli orari scelti', wallapop: 'Prepara la ricerca: la apri tu su Wallapop' }[id],
+      id, nome: NOME_FONTE[id], accesso: id === 'ebay' ? (servizi.ebay ? 'api' : 'pagina') : ACCESSO[id], stato, statoMercato,
+      motivo: id === 'telegram' ? motivoTelegram : id === 'subito' && f.errori_di_fila > 0 ? f.motivo : (f.stato === 'attiva' && !f.dati.autenticazione ? null : f.motivo), finoA: id === 'telegram' ? null : f.fino_a?.toISOString() ?? null,
+      accesa, ultima: id === 'telegram' ? tg?.letto_il?.toISOString() ?? null : f.ultimo_successo?.toISOString() ?? null,
+      nota: {
+        vinted: 'Cerca da solo, negli orari scelti', ebay: servizi.ebay ? 'Cerca con l\'interfaccia ufficiale di eBay' : 'Cerca da solo, negli orari scelti', subito: 'Cerca da solo, negli orari scelti',
+        telegram: `Legge i gruppi che hai scelto ${minuti <= 1 ? 'ogni minuto' : `ogni ${minuti} minuti`}`, wallapop: 'Prepara la ricerca: la apri tu su Wallapop',
+      }[id],
       oggi: uso?.pagine ?? null, tetto: c?.pagineGiorno(ctx) ?? null,
       dettagliFermi: typeof f.dati.dettagli_fermi_fino === 'string' && Date.parse(f.dati.dettagli_fermi_fino) > ctx.ora().getTime() ? String(f.dati.dettagli_motivo ?? 'Pagine degli annunci sospese fino a domani') : null,
+      email, gruppi: tg ? { scelti: tg.scelti, guasti: tg.guasti } : null,
     });
   }
   return voci;

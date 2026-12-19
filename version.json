@@ -1,16 +1,13 @@
 {
-  "version": "0.5.0",
+  "version": "0.6.0",
   "date": "2026-12-19",
   "notes": [
-    "Subito funziona senza collegare niente: Scoutly legge la pagina pubblica dei risultati, come per Vinted ed eBay. Gli avvisi email di Subito diventano facoltativi.",
-    "eBay legge la pagina pubblica dei risultati anche senza chiavi. Con le chiavi ufficiali usa l'interfaccia di eBay e, appena le salvi, riparte anche se era fermo.",
-    "Wallapop come link pronto da aprire, anche nel riepilogo del giorno. Gmail si collega anche in sola lettura per gli avvisi di Subito.",
-    "Regole per ogni marketplace: prezzo, dove cercare, ogni quanto e avvisi diversi per Vinted, eBay e gli altri.",
-    "Cerca nel titolo, nella descrizione o in entrambi; parole alternative, frase esatta, errori di battitura e traduzioni a scelta.",
-    "Ricerche: modifica, duplica, gruppi, azioni su più ricerche insieme e storico delle modifiche. Si può partire dal link di un annuncio.",
-    "Annunci: priorità alta, media o bassa, ignora, acquistato, etichette, storico e confronto dei prezzi, «non più disponibile».",
-    "Alert: ricerca in tutti gli annunci con filtri e ordine, ed esportazione in CSV o Excel.",
-    "Avvisi spenti per una ricerca o un marketplace, pausa fino a 30 giorni e riepilogo del giorno.",
-    "Dashboard e Impostazioni mostrano lo stato di ogni marketplace."
+    "Gruppi Telegram: colleghi il tuo account, scegli i gruppi e i canali dove si vende quello che cerchi, e Scoutly li legge ogni 2 minuti con le tue ricerche. Non scrive e tiene solo i messaggi che servono.",
+    "Avvisi urgenti: per ogni ricerca scegli quando (ogni annuncio, certe parole, sotto un prezzo, a prezzo basso) e quante volte ripeterli. Passano silenzio e pausa e smettono appena li vedi.",
+    "Urgenti ben visibili: 🚨 in cima al messaggio, fissato in Telegram con il pulsante «Visto», email subito, notifica che resta sullo schermo, fascia e scheda «Urgenti» nella pagina.",
+    "Ricerche in ordine: con «Riordina» le sposti più su o più giù, anche dalla tastiera; le nuove vanno in cima.",
+    "eBay: il codice di verifica salvato resta visibile e si può cambiare. Subito: la conferma di Gmail arriva come link e la pagina la mostra.",
+    "Subito: se il server non può leggere le pagine ma gli avvisi email arrivano, la riga lo dice e consiglia le email.",
+    "Corretti il report, che non mostrava eBay e Subito, e il pulsante «Apri su Vinted» che compariva su ogni annuncio dopo «Salva» in Telegram."
   ]
 }

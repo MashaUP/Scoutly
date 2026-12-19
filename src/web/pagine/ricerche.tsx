@@ -1,11 +1,11 @@
-import { ArrowLeft, BellOff, Copy, FolderInput, History, Link2, Pause, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, BellOff, Copy, FolderInput, History, Link2, Pause, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { descriviQuando } from '../../condiviso/orari.ts';
 import { linkMercato, richiesteDi } from '../../condiviso/richieste.ts';
+import { descriviUrgenza } from '../../condiviso/urgenza.ts';
 import { NOME_FONTE, type Spec } from '../../condiviso/tipi.ts';
 import { Foto } from '../componenti/annuncio.tsx';
-import { Attesa, Bottone, Finestra, Guasto, Interruttore, Linguette, Vuoto, useAzione } from '../componenti/base.tsx';
-import { ordinaPerNovita } from '../componenti/cerca.tsx';
+import { Attesa, Bottone, Finestra, Guasto, Interruttore, Linguette, Vuoto, useAzione, useMessaggi } from '../componenti/base.tsx';
 import { Testata } from '../componenti/cornice.tsx';
 import { Elenco } from '../componenti/elenco.tsx';
 import { MarchioMercato, regoleMercato } from '../componenti/mercati.tsx';
@@ -26,11 +26,22 @@ export function situazione(r: Ricerca): string {
 
 const cambia = async (r: Ricerca, stato: 'attiva' | 'pausa'): Promise<void> => { await api(`/ricerche/${r.id}/stato`, 'POST', { stato }); aggiorna('/ricerche', '/dashboard'); };
 
-function Riga({ r, scelta, scegli }: { r: Ricerca; scelta: boolean; scegli: (si: boolean) => void }) {
+const posto = (ordine: string[], id: string): number => { const i = ordine.indexOf(id); return i < 0 ? Number.MAX_SAFE_INTEGER : i; };
+
+/** Uno spostamento alla volta: se due salvataggi si incrociassero, l'ultimo potrebbe arrivare prima. */
+let codaOrdine: Promise<unknown> = Promise.resolve();
+const salvaOrdine = (ordine: string[], male: (e: Error) => void): void => {
+  codaOrdine = codaOrdine.then(() => api('/ricerche/ordine', 'PUT', { ids: ordine })).then(() => aggiorna('/ricerche'), male);
+};
+
+/** In «Riordina»: le frecce per spostare una ricerca nel suo gruppo. `null` dove non si può andare oltre. */
+type Sposta = { su: (() => void) | null; giu: (() => void) | null };
+
+function Riga({ r, scelta, scegli, sposta }: { r: Ricerca; scelta: boolean; scegli: (si: boolean) => void; sposta?: Sposta }) {
   const { occupato, fai } = useAzione();
   return (
-    <li className={`ricerca${r.stato === 'pausa' ? ' ricerca-ferma' : ''}${scelta ? ' ricerca-scelta' : ''}`}>
-      <input type="checkbox" className="ricerca-spunta" aria-label={`Scegli ${r.titolo}`} checked={scelta} onChange={(e) => scegli(e.target.checked)} />
+    <li className={`ricerca${r.stato === 'pausa' ? ' ricerca-ferma' : ''}${scelta ? ' ricerca-scelta' : ''}${sposta ? ' ricerca-riordina' : ''}`}>
+      {!sposta && <input type="checkbox" className="ricerca-spunta" aria-label={`Scegli ${r.titolo}`} checked={scelta} onChange={(e) => scegli(e.target.checked)} />}
       <Vai a={`/ricerche/${r.id}`} className="ricerca-link">
         <Foto src={r.foto} />
         <span className="ricerca-testi">
@@ -41,7 +52,12 @@ function Riga({ r, scelta, scegli }: { r: Ricerca; scelta: boolean; scegli: (si:
         </span>
         <span className="ricerca-numero"><strong>{r.trovati}</strong><small>{r.trovati === 1 ? 'trovato' : 'trovati'}</small></span>
       </Vai>
-      <Interruttore nome={`${r.titolo} attiva`} acceso={r.stato === 'attiva'} disabled={occupato !== null} cambia={(si) => void fai('s', () => cambia(r, si ? 'attiva' : 'pausa'), si ? 'Ricerca riattivata' : 'Ricerca in pausa')} />
+      {sposta ? (
+        <span className="ricerca-sposta">
+          <button type="button" id={`su-${r.id}`} className="bottone bottone-secondo bottone-piccolo" aria-label={`Sposta più su «${r.titolo}»`} disabled={!sposta.su} onClick={() => sposta.su?.()}><ArrowUp size={18} aria-hidden="true" /></button>
+          <button type="button" id={`giu-${r.id}`} className="bottone bottone-secondo bottone-piccolo" aria-label={`Sposta più giù «${r.titolo}»`} disabled={!sposta.giu} onClick={() => sposta.giu?.()}><ArrowDown size={18} aria-hidden="true" /></button>
+        </span>
+      ) : <Interruttore nome={`${r.titolo} attiva`} acceso={r.stato === 'attiva'} disabled={occupato !== null} cambia={(si) => void fai('s', () => cambia(r, si ? 'attiva' : 'pausa'), si ? 'Ricerca riattivata' : 'Ricerca in pausa')} />}
     </li>
   );
 }
@@ -103,7 +119,14 @@ export function Ricerche({ nuova }: { nuova: (p?: Partial<Spec>) => void }) {
   const { dati: gruppi } = useDati<{ voci: Gruppo[] }>('/gruppi');
   const [scelte, scegli] = useState<string[]>([]);
   const [gestisci, mettiGestisci] = useState(false);
-  const voci = ordinaPerNovita(dati?.voci ?? []);
+  const [riordina, mettiRiordina] = useState(false);
+  // L'ordine appena scelto qui vale finché il server manda ancora quello di prima (`base`); poi vale il server.
+  const [mio, mettiMio] = useState<{ ordine: string[]; base: string } | null>(null);
+  const [annuncio, mettiAnnuncio] = useState('');
+  const di = useMessaggi();
+  const dalServer = dati?.voci ?? [];
+  const idsServer = dalServer.map((r) => r.id).join();
+  const voci = mio && mio.base === idsServer ? [...dalServer].sort((a, b) => posto(mio.ordine, a.id) - posto(mio.ordine, b.id)) : dalServer;
   const attive = voci.filter((r) => r.stato === 'attiva').length;
   // In gruppi, nell'ordine dei gruppi; senza gruppo in fondo.
   const per = new Map<string, { nome: string; voci: Ricerca[] }>();
@@ -116,20 +139,42 @@ export function Ricerche({ nuova }: { nuova: (p?: Partial<Spec>) => void }) {
   const blocchi = [...per.entries()].filter(([k, b]) => b.voci.length && k !== '').concat(per.get('')?.voci.length ? [['', per.get('')!]] : []);
   const conGruppi = blocchi.length > 1 || (blocchi[0] && blocchi[0][0] !== '');
   const tutte = voci.length > 0 && scelte.length === voci.length;
+  // Una ricerca si sposta solo tra quelle del suo gruppo; l'ordine si salva subito, uno spostamento alla volta.
+  const spostaDi = (b: Ricerca[], i: number): Sposta => {
+    const vai2 = (verso: -1 | 1): (() => void) | null => {
+      const altra = b[i + verso];
+      if (!altra) return null;
+      return () => {
+        const ordine = voci.map((x) => x.id);
+        const a = ordine.indexOf(b[i]!.id);
+        const z = ordine.indexOf(altra.id);
+        [ordine[a], ordine[z]] = [ordine[z]!, ordine[a]!];
+        mettiMio({ ordine, base: idsServer });
+        mettiAnnuncio(`«${b[i]!.titolo}» ora è ${i + verso + 1}ª di ${b.length}`);
+        salvaOrdine(ordine, (e) => { di(e.message, { male: true }); mettiMio(null); });
+        // Il pulsante resta sotto il dito (e sotto la tastiera) anche dopo lo spostamento.
+        requestAnimationFrame(() => document.getElementById(`${verso < 0 ? 'su' : 'giu'}-${b[i]!.id}`)?.focus());
+      };
+    };
+    return { su: vai2(-1), giu: vai2(1) };
+  };
   return (
     <>
       <Testata titolo="Ricerche" sotto={dati && voci.length ? `${quanti(attive, 'attiva', 'attive')}${voci.length > attive ? `, ${voci.length - attive} in pausa` : ''}` : undefined}>
+        {voci.length > 1 && <Bottone tono={riordina ? 'primo' : 'lieve'} icona={ArrowUpDown} aria-pressed={riordina} onClick={() => mettiRiordina(!riordina)}>{riordina ? 'Fatto' : 'Riordina'}</Bottone>}
         <Bottone tono="lieve" onClick={() => mettiGestisci(!gestisci)} aria-expanded={gestisci}>Gruppi</Bottone>
         <Bottone tono="primo" icona={Plus} onClick={() => nuova()}>Nuova ricerca</Bottone>
       </Testata>
       {gestisci && <Gruppi voci={gruppi?.voci ?? []} />}
-      {voci.length > 1 && <label className="spunta-piccola scegli-tutte"><input type="checkbox" checked={tutte} onChange={(e) => scegli(e.target.checked ? voci.map((r) => r.id) : [])} />Scegli tutte</label>}
+      {riordina && <p className="nota">Sposta le ricerche con le frecce: l'ordine si salva subito e vale anche sugli altri dispositivi.</p>}
+      <p className="solo-voce" aria-live="polite">{annuncio}</p>
+      {voci.length > 1 && !riordina && <label className="spunta-piccola scegli-tutte"><input type="checkbox" checked={tutte} onChange={(e) => scegli(e.target.checked ? voci.map((r) => r.id) : [])} />Scegli tutte</label>}
       {scelte.length > 0 && <BarraAzioni ids={scelte} gruppi={gruppi?.voci ?? []} finito={() => scegli([])} />}
       {!dati ? (errore ? <Guasto errore={errore} riprova={ricarica} /> : <Attesa righe={4} alta />)
         : voci.length ? blocchi.map(([k, b]) => (
           <section key={k || 'senza'} className="blocco-gruppo" aria-label={b.nome}>
             {conGruppi && <h2 className="gruppo-titolo">{b.nome}<small>{b.voci.length}</small></h2>}
-            <ul className="ricerche">{b.voci.map((r) => <Riga key={r.id} r={r} scelta={scelte.includes(r.id)} scegli={(si) => scegli((v) => (si ? [...v, r.id] : v.filter((x) => x !== r.id)))} />)}</ul>
+            <ul className="ricerche">{b.voci.map((r, i) => <Riga key={r.id} r={r} scelta={scelte.includes(r.id)} scegli={(si) => scegli((v) => (si ? [...v, r.id] : v.filter((x) => x !== r.id)))} {...(riordina ? { sposta: spostaDi(b.voci, i) } : {})} />)}</ul>
           </section>
         ))
           : <Vuoto icona={Search} titolo="Ancora nessuna ricerca"><p>Scrivi cosa cerchi, scegli i marketplace, guarda l'anteprima e attivala. Da quel momento controllo io.</p><Bottone tono="primo" icona={Plus} onClick={() => nuova()}>Nuova ricerca</Bottone></Vuoto>}
@@ -192,7 +237,8 @@ export function PaginaRicerca({ id, modifica, apri }: { id: string; modifica: (r
       <ul className="etichette">
         {[...r.spec.altriNomi.map((n) => `anche «${n}»`), ...(r.spec.alternative.length ? [`una tra ${r.spec.alternative.join(', ')}`] : []),
           // Il prezzo sta già nei riquadri dei marketplace, con quello proprio di ognuno.
-          ...regole(r.spec, r.filtri).filter((x) => !x.includes('€')), ...(leggibili.length ? [descriviQuando(r.ore, r.ogni)] : []), ...(r.notifiche ? [] : ['Avvisi spenti'])].map((v) => <li key={v}>{v}</li>)}
+          ...regole(r.spec, r.filtri).filter((x) => !x.includes('€')), ...(leggibili.length ? [descriviQuando(r.ore, r.ogni)] : []), ...(r.notifiche ? [] : ['Avvisi spenti']),
+          ...(r.notifiche && descriviUrgenza(r.spec.urgenza) ? [`🚨 ${descriviUrgenza(r.spec.urgenza)}`] : [])].map((v) => <li key={v}>{v}</li>)}
       </ul>
       {r.attese > 0 && <p className="nota">{quanti(r.attese, 'annuncio aspetta', 'annunci aspettano')} che legga la descrizione: lo faccio tra un giro e l'altro.</p>}
       {r.giri !== null && r.stato === 'attiva' && <p className="nota">Le ricerche attive chiedono più letture del massimo: per ora questa si guarda fino a {quanti(r.giri, 'volta', 'volte')} al giorno.</p>}

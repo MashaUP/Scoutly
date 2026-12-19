@@ -12,7 +12,10 @@
 | Storico delle modifiche alle ricerche | database | 2 anni |
 | Annunci scartati | database | 7 giorni |
 | Email inoltrate da Subito (facoltative) | casella di Scoutly | 7 giorni dopo la lettura. Nel database solo quanti annunci conteneva |
-| Codici di bot, posta, notifiche, chiavi di eBay | database, cifrati | finché li scolleghi |
+| Gruppi Telegram (facoltativi): l'accesso all'account Telegram, il nome su Telegram, i nomi dei gruppi scelti | database; l'accesso cifrato | finché scolleghi: «Scollega» lo chiude anche su Telegram |
+| Messaggi dei gruppi Telegram | database, solo quelli che corrispondono a una ricerca (testo e link, niente autore) | come gli annunci; gli altri messaggi si leggono e non si salvano |
+| Numero di telefono per entrare in Telegram | solo in memoria, 10 minuti | mai nel database |
+| Codici di bot, posta, notifiche, chiavi di eBay, app Telegram | database, cifrati | finché li scolleghi |
 | Errori tecnici, senza dati personali | database | 30 giorni |
 | Copie del database, cifrate | server (7) e GitHub (30 giorni) | si rinnovano da sole |
 
@@ -27,13 +30,14 @@ Su chi vende non conserva niente: né nome, né numero, né profilo.
 - I link nelle email sono firmati, scadono e valgono per una cosa sola. Nessuno fa qualcosa con la sola apertura: serve un clic.
 - Un indirizzo email riceve solo dopo aver detto sì, e può dire basta per sempre.
 - A casa Scoutly risponde solo a `localhost`, e rifiuta le richieste che arrivano da altri siti aperti nel browser.
+- Gruppi Telegram: l'accesso all'account vale quanto la password di Telegram. È cifrato con la stessa chiave, lo apre solo il lavoro in sottofondo, non compare nel report né nei log. Scoutly chiede a Telegram solo l'elenco delle chat e i messaggi dei gruppi scelti: non scrive, non apre le chat private, non cambia niente nell'account. Al massimo 5 codici l'ora e 5 tentativi per codice. Chi teme di averlo esposto chiude la sessione da Telegram › Impostazioni › Dispositivi.
 
 ## Cosa non fa mai
 
-- Non chiede e non conserva password di marketplace. Per eBay usa le chiavi dell'interfaccia ufficiale, non un account.
+- Non chiede e non conserva password di marketplace. Per eBay usa le chiavi dell'interfaccia ufficiale, non un account. Per i gruppi Telegram la password della verifica in due passaggi serve solo per entrare e non si conserva.
 - Non aggira blocchi, CAPTCHA o limiti: si ferma. Niente proxy e niente browser mascherati; `npm run check` lo controlla.
 - Rispetta il robots.txt di Vinted e di Subito. Quello di eBay vieta ai programmi la pagina dei risultati: Scoutly la legge lo stesso, per scelta di chi lo gestisce (`docs/SITE_NOTES.md`).
-- Non compra, non scrive a chi vende, non modifica niente sui marketplace: legge e basta.
+- Non compra, non scrive a chi vende, non modifica niente sui marketplace né nei gruppi Telegram: legge e basta.
 - Non manda dati a servizi di statistica o pubblicità.
 
 ## Segnalare un problema

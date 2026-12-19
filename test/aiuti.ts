@@ -15,6 +15,7 @@ import { zittisci } from '../src/server/registro.ts';
 import { ImapFinto } from './finti/imap.ts';
 import { PostaFinta } from './finti/posta.ts';
 import { TelegramFinto, TOKEN_FINTO } from './finti/telegram.ts';
+import { GruppiFinti } from './finti/gruppi.ts';
 import { CHIAVI_FINTE, EbayFinto } from './finti/ebay.ts';
 import { VintedFinto } from './finti/vinted.ts';
 import { SubitoFinto } from './finti/subito.ts';
@@ -44,6 +45,8 @@ async function database(): Promise<Db> {
 
 export type Mondo = {
   ctx: Contesto; db: Db; orologio: Orologio; vinted: VintedFinto; ebay: EbayFinto; subito: SubitoFinto; telegram: TelegramFinto; posta: PostaFinta; imap: ImapFinto;
+  /** Il Telegram finto dei gruppi (0.6.0): l'account della persona, i suoi gruppi, i messaggi. */
+  gruppi: GruppiFinti;
   utente: (nome?: string, campi?: Record<string, unknown>) => Promise<string>;
   canale: (utente: string, tipo: string, indirizzo: string, campi?: Record<string, unknown>) => Promise<string>;
   /** Fa girare il lettore finché c'è lavoro, facendo passare il tempo tra una pagina e l'altra. */
@@ -66,10 +69,13 @@ export async function mondo(opzioni: { quando?: string; env?: Record<string, str
     EBAY_FINTO: ebay.base, EBAY_CLIENT_ID: CHIAVI_FINTE.id, EBAY_CLIENT_SECRET: CHIAVI_FINTE.segreto, EBAY_TOKEN_VERIFICA: 'verifica_finta_scoutly_0123456789_abcdefghij', EBAY_ATTESA_MS: '800',
     // Ritmo e tetti dell'interfaccia ufficiale, come nelle prove della 0.3.0; le prove delle pagine del sito li cambiano da sé.
     EBAY_INTERVALLO_SEC: '2', EBAY_CHIAMATE_GIORNO: '4500', EBAY_DETTAGLI_GIORNO: '500', EBAY_DETTAGLI_GIRO: '10',
-    SUBITO_FINTO: subito.base, SUBITO_INTERVALLO_SEC: '30', SUBITO_ATTESA_MS: '800', ...opzioni.env,
+    SUBITO_FINTO: subito.base, SUBITO_INTERVALLO_SEC: '30', SUBITO_ATTESA_MS: '800',
+    // L'app Telegram per i gruppi: valori di prova, il client è finto.
+    TELEGRAM_APP_ID: '123456', TELEGRAM_APP_HASH: '0123456789abcdef0123456789abcdef', ...opzioni.env,
   });
   const db = await database();
-  const ctx = await creaContesto(cfg, VERSIONE, { db, ora: orologio.ora });
+  const gruppi = new GruppiFinti();
+  const ctx = await creaContesto(cfg, VERSIONE, { db, ora: orologio.ora, gruppiTelegram: gruppi });
   let n = 0;
   const gira = async (c: typeof VINTED, massimo: number, passoMs: number): Promise<number> => {
     let fatte = 0;
@@ -83,7 +89,7 @@ export async function mondo(opzioni: { quando?: string; env?: Record<string, str
     return fatte;
   };
   return {
-    ctx, db, orologio, vinted, ebay, subito, telegram, posta, imap,
+    ctx, db, orologio, vinted, ebay, subito, telegram, posta, imap, gruppi,
     utente: async (nome = 'Andrea', campi = {}) => {
       const k = Object.keys(campi);
       return (await db.uno<{ id: string }>(`insert into utenti (google_sub, email, nome${k.map((x) => `, ${x}`).join('')}) values ($1, $2, $3${k.map((_, i) => `, $${i + 4}`).join('')}) returning id`, [`g${++n}`, `persona${n}@prova.it`, nome, ...Object.values(campi)]))!.id;

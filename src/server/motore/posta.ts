@@ -52,8 +52,8 @@ async function registraSubito(ctx: Contesto, t: Contesto['db'], u: Utente, annun
   const righe = await salvaAnnunci(t, 'subito', [...utili.values()], ctx.ora());
   const somma = { nuovi: 0, avvisi: 0 };
   for (const { r, g } of giudizi) {
-    const i = { ricerca_id: r.id, utente_id: u.id, fuso: u.fuso, silenzio_da: u.silenzio_da, silenzio_a: u.silenzio_a, avvisa: r.notifiche && notificaPer(r.spec, 'subito'), ferme_fino: u.notifiche_ferme_fino, avvisa_ribassi: u.avvisa_ribassi };
-    const e = await registraGiudizi(ctx, t, i, g.map((x) => ({ riga: righe.get(x.a.id)!, g: x.g })), false);
+    const i = { ricerca_id: r.id, utente_id: u.id, fuso: u.fuso, silenzio_da: u.silenzio_da, silenzio_a: u.silenzio_a, avvisa: r.notifiche && notificaPer(r.spec, 'subito'), ferme_fino: u.notifiche_ferme_fino, avvisa_ribassi: u.avvisa_ribassi, fonte: 'subito' as const, urgenza: r.spec.urgenza };
+    const e = await registraGiudizi(ctx, t, i, g.map((x) => ({ riga: righe.get(x.a.id)!, g: x.g, testo: x.a })), false);
     somma.nuovi += e.nuovi;
     somma.avvisi += e.avvisi;
   }

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { Cassaforte } from './cifra.ts';
 import type { Config } from './config.ts';
+import type { ClientTelegram } from './fonti/telegram-client.ts';
 import { apriInterno, apriPostgres, migra, type Db } from './db.ts';
 import { scrivi, testoErrore } from './registro.ts';
 
@@ -16,6 +17,8 @@ export type Contesto = {
   /** Segreti dei servizi: prima l'ambiente, poi quelli scritti dal gestore nell'interfaccia. */
   servizi: () => Promise<Servizi>;
   scordaServizi: () => void;
+  /** Il collegamento con Telegram per i gruppi (0.6.0): null finché chi gestisce non registra l'app. Nei test è finto. */
+  gruppiTelegram: () => Promise<ClientTelegram | null>;
 };
 
 export type Servizi = {
@@ -25,9 +28,11 @@ export type Servizi = {
   gmailSoloLettura: boolean;
   ebay: { id: string; segreto: string } | null;
   ebayVerifica: string | null;
+  /** L'app Telegram per leggere i gruppi con l'account delle persone. */
+  telegramApp: { id: number; hash: string } | null;
 };
 
-export async function creaContesto(cfg: Config, versione: string, opzioni: { db?: Db; ora?: () => Date } = {}): Promise<Contesto> {
+export async function creaContesto(cfg: Config, versione: string, opzioni: { db?: Db; ora?: () => Date; gruppiTelegram?: ClientTelegram } = {}): Promise<Contesto> {
   let db = opzioni.db;
   if (!db) {
     if (cfg.database) db = await apriPostgres(cfg.database);
@@ -41,6 +46,7 @@ export async function creaContesto(cfg: Config, versione: string, opzioni: { db?
   const cassaforte = new Cassaforte(cfg.chiave);
   const ora = opzioni.ora ?? ((): Date => new Date());
   let memoria: { quando: number; valore: Servizi } | null = null;
+  let client: { chiave: string; c: ClientTelegram } | null = null;
 
   const ctx: Contesto = {
     cfg, db, cassaforte, versione, ora,
@@ -52,14 +58,26 @@ export async function creaContesto(cfg: Config, versione: string, opzioni: { db?
       const password = cfg.gmail.password ?? (await leggiImpostazione(ctx, 'gmail_password'));
       const ebayId = cfg.ebay.id ?? (await leggiImpostazione(ctx, 'ebay_id'));
       const ebaySegreto = cfg.ebay.segreto ?? (await leggiImpostazione(ctx, 'ebay_segreto'));
+      const appId = cfg.gruppiTelegram.id ?? Number(await leggiImpostazione(ctx, 'telegram_app_id'));
+      const appHash = cfg.gruppiTelegram.hash ?? (await leggiImpostazione(ctx, 'telegram_app_hash'));
       const valore: Servizi = {
         telegram, gmail: indirizzo && password ? { indirizzo, password } : null,
         gmailSoloLettura: cfg.gmail.indirizzo ? cfg.gmail.soloLettura : (await leggiImpostazione(ctx, 'gmail_solo_lettura')) === 'si',
         ebay: ebayId && ebaySegreto ? { id: ebayId, segreto: ebaySegreto } : null,
         ebayVerifica: cfg.ebay.tokenVerifica ?? (await leggiImpostazione(ctx, 'ebay_verifica')),
+        telegramApp: appId > 0 && appHash ? { id: appId, hash: appHash } : null,
       };
       memoria = { quando: Date.now(), valore };
       return valore;
+    },
+    gruppiTelegram: async () => {
+      const app = (await ctx.servizi()).telegramApp;
+      if (!app) return null;
+      if (opzioni.gruppiTelegram) return opzioni.gruppiTelegram;
+      const chiave = `${app.id}:${app.hash}`;
+      // La libreria di Telegram si carica solo qui, la prima volta che serve: chi non usa i gruppi non la paga.
+      if (client?.chiave !== chiave) client = { chiave, c: (await import('./fonti/telegram-gruppi.ts')).clientVero(app) };
+      return client.c;
     },
   };
   return ctx;

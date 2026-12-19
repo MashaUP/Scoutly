@@ -70,7 +70,7 @@ function Stato({ d, nuova }: { d: Dashboard | undefined; nuova: () => void }) {
 }
 
 export function Cornice({ io, nuova, children }: { io: Io; nuova: (p?: Partial<Spec>) => void; children: ReactNode }) {
-  const { percorso } = usePercorso();
+  const { percorso, cerca } = usePercorso();
   const { dati: d } = useDati<Dashboard>('/dashboard?giorni=7', 60_000);
   const qui = (a: string): boolean => (a === '/' ? percorso === '/' : percorso === a || percorso.startsWith(`${a}/`));
   const link = (v: (typeof VOCI)[number]): ReactNode => (
@@ -94,7 +94,12 @@ export function Cornice({ io, nuova, children }: { io: Io; nuova: (p?: Partial<S
           <Vai a="/alert?vista=nuovi" className="campana" aria-label={io.nuovi ? `${io.nuovi} annunci nuovi` : 'Nessun annuncio nuovo'}><Bell size={22} aria-hidden="true" />{io.nuovi > 0 && <b className="numero" aria-hidden="true">{io.nuovi > 99 ? '99+' : io.nuovi}</b>}</Vai>
           <Profilo io={io} />
         </header>
-        <main id="pagina" tabIndex={-1}>{children}</main>
+        <main id="pagina" tabIndex={-1}>
+          {io.urgenti > 0 && !(percorso === '/alert' && cerca.get('vista') === 'urgenti') && (
+            <p className="urgenti-fascia" role="status"><span aria-hidden="true">🚨</span>{io.urgenti === 1 ? 'Un annuncio urgente da guardare' : `${io.urgenti} annunci urgenti da guardare`}<Vai a="/alert?vista=urgenti">Guardali</Vai></p>
+          )}
+          {children}
+        </main>
       </div>
       <nav className="basso" aria-label="Menu">
         {VOCI.filter((v) => v.basso).slice(0, 2).map(link)}

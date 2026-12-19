@@ -9,7 +9,7 @@ TypeScript eseguito direttamente da Node (22.18 o più nuovo): nessuna costruzio
 | Si accende con | `Avvia-Scoutly.cmd` o `avvia-scoutly.sh` | `deploy/compose.yml` |
 | Accesso | nessuno, solo `localhost` | Google |
 | Database | PGlite (PostgreSQL dentro Node), cartella `dati/` | PostgreSQL 17 |
-| Processi | uno | `web` (pagina e API) e `lavoro` (letture, avvisi, bot, posta) |
+| Processi | uno | `web` (pagina e API) e `lavoro` (letture, avvisi, bot, posta, gruppi Telegram) |
 
 Il codice è lo stesso: cambia `SCOUTLY_MODO`. Le stesse prove girano sui due database.
 
@@ -18,14 +18,14 @@ Il codice è lo stesso: cambia `SCOUTLY_MODO`. Le stesse prove girano sui due da
 | Cartella | Cosa c'è |
 | --- | --- |
 | `src/condiviso` | Regole pure, usate dal server e dalla pagina: confronto, parole, prezzi, orari, indirizzi di Vinted, frasi del bot |
-| `src/server/fonti` | Chi legge un marketplace: `connettori.ts` (forma comune), `vinted.ts`, `ebay-pagine.ts` (eBay dal sito), `ebay.ts` (eBay con le chiavi), `subito-pagine.ts` (Subito dal sito), `subito.ts` (avvisi email di Subito inoltrati), `robots.ts`, `errori.ts` (le classi di errore) |
-| `src/server/motore` | Ricerche e piani di lettura, lettore, giudizi, stato delle fonti, posta, pulizia |
+| `src/server/fonti` | Chi legge un marketplace: `connettori.ts` (forma comune), `vinted.ts`, `ebay-pagine.ts` (eBay dal sito), `ebay.ts` (eBay con le chiavi), `subito-pagine.ts` (Subito dal sito), `subito.ts` (avvisi email di Subito inoltrati), `telegram-client.ts`, `telegram-gruppi.ts` e `telegram-messaggi.ts` (gruppi Telegram), `robots.ts`, `errori.ts` (le classi di errore) |
+| `src/server/motore` | Ricerche e piani di lettura, lettore, giudizi, stato delle fonti, posta, gruppi Telegram, pulizia |
 | `src/server/avvisi` | Canali, coda di consegna, Telegram e bot, email, notifiche del browser, testi, riepilogo del giorno |
 | `src/server/http` | Accesso, API, dati delle pagine, esportazione CSV ed Excel, report |
 | `src/web` | Interfaccia React, `sw.ts` per le notifiche |
 | `migrazioni` | Schema del database, un file per versione, applicati alla partenza |
 | `deploy` | Docker, Caddy, installazione, aggiornamento, copie |
-| `test` | Prove; in `test/finti` i servizi finti (Vinted, eBay, Telegram, Google, SMTP, IMAP, notifiche) |
+| `test` | Prove; in `test/finti` i servizi finti (Vinted, eBay, Subito, Telegram, gruppi Telegram, Google, SMTP, IMAP, notifiche) |
 
 ## Dal prodotto all'avviso
 
@@ -35,6 +35,7 @@ Il codice è lo stesso: cambia `SCOUTLY_MODO`. Le stesse prove girano sui due da
 4. **Lettura.** Ogni marketplace che si legge ha il suo ciclo: `passo(ctx, connettore)` legge una pagina alla volta, con il suo ritmo (di serie 30 secondi per Vinted, eBay e Subito) e il suo tetto del giorno. Prima le anteprime, poi i piani più seguiti, poi, solo con il margine che resta, le pagine dei singoli annunci: descrizioni da leggere e preferiti da ricontrollare.
 5. **Giudizio.** `giudicaPer()` applica le regole del marketplace e `giudica()` dà un punteggio su 100 e un motivo per ogni decisione. Se la ricerca guarda anche nella descrizione e il titolo non basta, l'annuncio aspetta in `attese_descrizione` finché la pagina non è letta (al massimo un giorno). La prima lettura, o l'anteprima fresca, è il punto di partenza: niente avvisi per quello che c'era già.
 6. **Avvisi.** Uno per canale e per annuncio, anche se lo trovano due ricerche, con la priorità. Niente avvisi se sono spenti per la ricerca o per il marketplace, se la persona li ha messi in pausa, o per annunci ignorati o acquistati: gli annunci si salvano lo stesso. Telegram e browser subito (o alla fine delle ore di silenzio), le email raccolte in un messaggio per giro, e al massimo una all'ora per indirizzo. Il riepilogo del giorno parte una volta all'ora scelta (tabella `riepiloghi`).
+7. **Urgenti (0.6.0).** `spec.urgenza` dice quando un annuncio è urgente: ogni annuncio, oppure parole, prezzo massimo, «prezzo basso» (sotto il 75% della mediana di 60 giorni, almeno 8 annunci, mai eBay), tutte o una (`src/condiviso/urgenza.ts`). `registraGiudizi` segna `riscontri.urgente`; `accodaAvvisi` mette l'avviso con `urgente`, `volte` e `ogni_min` e lo fa passare sopra silenzio e pausa. In `coda.ts` gli urgenti vanno prima, da soli; `segnaInviati` li rimette in fila finché non sono visti (`visto_il`, il pulsante «Visto» del bot, «salvato», «non c'entra») o finite le ripetizioni. Su Telegram il primo invio si fissa in cima alla chat e si stacca quando l'annuncio è chiuso o dopo 3 giorni (`staccaFissati`). Le email non si ripetono.
 
 La coda sta nella tabella `avvisi`: un avviso resta «in attesa» finché il canale non conferma, quindi un riavvio non lo perde. Su Telegram il ritmo lo tiene `telegram()`: 1,1 secondi tra due messaggi nella stessa chat, 3,1 nei gruppi (il limite è venti al minuto), circa 25 al secondo in tutto. A un 429 tace tutta la chat per il tempo indicato in `retry_after`, senza consumare tentativi per dodici ore. Il ritmo è in memoria: deve consegnare un solo processo `lavoro`.
 
@@ -80,6 +81,15 @@ Salvare le chiavi in «Gestione › eBay» chiama `riprendiFonte`: uno stop dell
 - **Pagina dell'annuncio:** solo per ricontrollare i preferiti, una volta al giorno al massimo (`ricontrolloMs`). 410 o 404 vuol dire «Rimosso»; altrimenti il JSON-LD `Product` dà prezzo e, se c'è, disponibilità.
 - **Avvisi email inoltrati** (`subito.ts`): restano. Lo stato della casella sta in `fonti.dati.posta_ok_il`, `posta_errore` e `posta_errore_il`, non in `stato` e `motivo`: un problema della posta non ferma la lettura delle pagine.
 
+## Gruppi Telegram (0.6.0)
+
+Non un marketplace con pagine: i messaggi dei gruppi e dei canali dove la persona è già, letti con il suo account.
+
+- **App e accesso.** Chi gestisce registra una volta un'app su my.telegram.org (`TELEGRAM_APP_ID` e `TELEGRAM_APP_HASH`, o «Gestione», hash cifrato). Ogni persona entra da Impostazioni con numero, codice ed eventuale password: i passi a metà stanno in memoria 10 minuti (`motore/gruppi.ts`), la sessione finale cifrata in `telegram_account`. Il numero e la password non si salvano.
+- **Client.** `telegram-client.ts` è l'interfaccia senza libreria; `telegram-gruppi.ts` la realizza con teleproto (MIT, il seguito mantenuto di GramJS, che è archiviata), caricata solo quando c'è un accesso da fare o un account da leggere (`ctx.gruppiTelegram()`: circa 60 MB di memoria in più), con un limite di tempo su ogni chiamata e una connessione per giro, chiusa alla fine. Nelle prove il client è finto (`test/finti/gruppi.ts`). `scripts/check.mjs` vieta la libreria fuori da quel file.
+- **Lettura.** Il ciclo `gruppi-telegram` guarda ogni 15 secondi chi tocca (`telegram_account.prossimo_il`) e legge ogni account ogni `TELEGRAM_GRUPPI_OGNI_SEC` (di serie 120). Per ogni gruppo scelto (`telegram_chat`) chiede i messaggi dopo `ultimo`, al massimo 100 per giro: un gruppo nuovo parte dall'ultimo messaggio, niente storico. Senza ricerche su Telegram si tiene solo il segno. Sessione chiusa: `da_rifare`, i gruppi restano. Attesa chiesta da Telegram: si rispetta. Un gruppo da cui si è usciti: errore suo, gli altri continuano.
+- **Messaggi.** `telegram-messaggi.ts`, funzioni pure: salta chi cerca, nei gruppi vuole un segno di vendita, divide le liste con un prezzo per riga, toglie spedizione e «vendo» dal titolo, fa il link al messaggio. Poi `giudicaPer(spec, 'telegram')` come per gli avvisi email di Subito: si salva solo quello che corrisponde a una ricerca, con la descrizione già letta.
+
 ## Aggiungere un marketplace
 
 1. Un file in `src/server/fonti` che legge e restituisce `AnnuncioLetto[]`, alzando `ErroreFonte` con la classe giusta.
@@ -91,6 +101,6 @@ Giudizio, regole per marketplace, avvisi e interfaccia non cambiano. Un marketpl
 
 ## Differenze dagli standard della cartella
 
-- Ha dipendenze e una costruzione (G8): servono un database, la posta e l'interfaccia.
+- Ha dipendenze e una costruzione (G8): servono un database, la posta e l'interfaccia. Dalla 0.6.0 anche `teleproto` (MIT, versione bloccata): parlare con Telegram come un utente (MTProto) non si fa con poche righe.
 - `version.json` e `links.json` li serve l'app, perché il repository è privato (G7). Si cambiano senza una versione nuova con il workflow `server.yml`.
 - Licenza «tutti i diritti riservati» invece di MIT (G8): il repository è privato e potrebbe diventare a pagamento.

@@ -1,25 +1,28 @@
 // Forme dei dati condivise tra server e interfaccia.
 
-export type Fonte = 'vinted' | 'ebay' | 'subito' | 'wallapop';
-export const FONTI: readonly Fonte[] = ['vinted', 'ebay', 'subito', 'wallapop'];
-export const NOME_FONTE: Record<Fonte, string> = { vinted: 'Vinted', ebay: 'eBay', subito: 'Subito', wallapop: 'Wallapop' };
+export type Fonte = 'vinted' | 'ebay' | 'subito' | 'telegram' | 'wallapop';
+export const FONTI: readonly Fonte[] = ['vinted', 'ebay', 'subito', 'telegram', 'wallapop'];
+export const NOME_FONTE: Record<Fonte, string> = { vinted: 'Vinted', ebay: 'eBay', subito: 'Subito', telegram: 'Telegram', wallapop: 'Wallapop' };
 /** I nomi di dominio di ogni marketplace: «vinted.it.altro.com» non passa. */
 export const SITO_FONTE: Record<Fonte, RegExp> = {
   vinted: /^(?:[a-z0-9-]+\.)*vinted\.(?:[a-z]{2,3}|co\.uk)$/,
   ebay: /^(?:[a-z0-9-]+\.)*ebay\.(?:it|com|de|fr|es|at|be|ch|ie|nl|pl|ca|co\.uk|com\.au)$/,
   subito: /^(?:[a-z0-9-]+\.)*subito\.it$/,
+  // I gruppi Telegram (0.6.0): il link al messaggio, o alla chat per i gruppi piccoli che non hanno link ai messaggi.
+  telegram: /^(?:t\.me|telegram\.me|web\.telegram\.org)$/,
   wallapop: /^(?:[a-z0-9-]+\.)*wallapop\.com$/,
 };
 /**
  * Come Scoutly arriva agli annunci di ogni marketplace.
  * pagina: legge la pagina pubblica dei risultati. api: interfaccia ufficiale. posta: email che la persona inoltra. link: non legge niente, prepara la ricerca.
+ * account: legge con l'account della persona (i gruppi Telegram, dalla 0.6.0).
  */
-export type Accesso = 'pagina' | 'api' | 'posta' | 'link';
+export type Accesso = 'pagina' | 'api' | 'posta' | 'link' | 'account';
 // eBay legge le pagine del sito; con le chiavi facoltative passa all'interfaccia ufficiale ('api', lo dice /api/marketplace).
 // Subito legge le pagine del sito dalla 0.5.0; gli avvisi email inoltrati restano come aggiunta facoltativa.
-export const ACCESSO: Record<Fonte, Accesso> = { vinted: 'pagina', ebay: 'pagina', subito: 'pagina', wallapop: 'link' };
-/** Dove la descrizione si può leggere. */
-export const CON_DESCRIZIONE: readonly Fonte[] = ['vinted', 'ebay', 'subito'];
+export const ACCESSO: Record<Fonte, Accesso> = { vinted: 'pagina', ebay: 'pagina', subito: 'pagina', telegram: 'account', wallapop: 'link' };
+/** Dove la descrizione si può leggere. Su Telegram è il testo intero del messaggio. */
+export const CON_DESCRIZIONE: readonly Fonte[] = ['vinted', 'ebay', 'subito', 'telegram'];
 
 /** Le cinque condizioni di Vinted, con il numero che il sito usa negli indirizzi (misurati il 15/12/2026). */
 export const CONDIZIONI = [
@@ -60,6 +63,28 @@ export type Mercato = {
   stato?: 'tutti' | 'nuovo' | 'usato';
 };
 
+/**
+ * Quando un annuncio di una ricerca è urgente, e come insistere (dalla 0.6.0).
+ * Un avviso urgente passa le ore di silenzio e la pausa, va prima degli altri e si ripete finché non lo vedi.
+ */
+export type Urgenza = {
+  attiva: boolean;
+  /** Ogni annuncio della ricerca; se no, solo quando valgono le condizioni qui sotto. */
+  sempre: boolean;
+  /** Una di queste espressioni nel titolo o nella descrizione (non negata). Vuoto: condizione non usata. */
+  parole: string[];
+  /** Centesimi: urgente a questo prezzo o meno. */
+  prezzoSotto: number | null;
+  /** Il «prezzo basso» che Scoutly calcola sulla ricerca. Mai per eBay: la sua licenza non lo permette. */
+  prezzoBasso: boolean;
+  /** Con più condizioni: tutte insieme, oppure ne basta una. */
+  tutte: boolean;
+  /** Invii in tutto su Telegram e browser, il primo compreso. */
+  volte: number;
+  /** Minuti tra un invio e l'altro. */
+  ogniMin: number;
+};
+
 /** Cosa cerca una persona. È il contenuto di `ricerche.spec`. Lo schema 1 (fino alla 0.2.0) si legge con `aggiornaSpec`. */
 export type Spec = {
   schema: 2;
@@ -96,12 +121,14 @@ export type Spec = {
   link: string | null;
   /** Regole per marketplace, anche di quelli spenti: se li riaccendi ritrovi le scelte. */
   mercati: Partial<Record<Fonte, Mercato>>;
+  urgenza: Urgenza;
 };
 
 export const SPEC_VUOTA: Spec = {
   schema: 2, nome: '', altriNomi: [], variante: '', obbligatorie: [], alternative: [], escluse: [], esatta: false, tolleranza: true, varianti: true, ambito: 'titolo',
   prezzoDa: null, prezzoA: null, condizioni: [], categoria: null,
   senzaAccessori: true, senzaEspansioni: false, modo: 'equilibrato', fonti: ['vinted'], link: null, mercati: {},
+  urgenza: { attiva: false, sempre: true, parole: [], prezzoSotto: null, prezzoBasso: false, tutte: true, volte: 3, ogniMin: 5 },
 };
 
 /** Un annuncio come lo legge un connettore: niente dati di chi vende. */

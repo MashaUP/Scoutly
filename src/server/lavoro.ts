@@ -8,6 +8,7 @@ import { ErroreTelegram, telegram } from './avvisi/telegram.ts';
 import { mandaRiepiloghi } from './avvisi/riepilogo.ts';
 import { EBAY, SUBITO, VINTED } from './fonti/connettori.ts';
 import { passo, recuperaInterrotte } from './motore/lettore.ts';
+import { leggiGruppi } from './motore/gruppi.ts';
 import { controllaPostaConStato } from './motore/posta.ts';
 import { pulisci, pulisciEbay } from './motore/pulizia.ts';
 import { scrivi } from './registro.ts';
@@ -37,6 +38,8 @@ export function avviaLavoro(ctx: Contesto): { ferma: () => Promise<void> } {
       await ascolta(ctx, { segnale });
     } },
     { nome: 'posta', ogniMs: 120_000, fai: () => controllaPostaConStato(ctx) },
+    // I gruppi Telegram: ogni 15 secondi si guarda chi tocca; ogni account si legge ogni TELEGRAM_GRUPPI_OGNI_SEC.
+    { nome: 'gruppi-telegram', ogniMs: 15_000, fai: () => leggiGruppi(ctx) },
     { nome: 'riepilogo', ogniMs: 300_000, fai: () => mandaRiepiloghi(ctx) },
     { nome: 'ebay-6-ore', ogniMs: 600_000, fai: () => pulisciEbay(ctx) },
     { nome: 'interrotte', ogniMs: 60_000, fai: () => recuperaInterrotte(ctx) },

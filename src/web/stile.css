@@ -567,6 +567,7 @@ select { width: auto; max-width: 100%; padding-right: 2.25rem; cursor: pointer; 
 .mercato-ebay { --tinta-mercato: #1f4fae; --fondo-mercato: #dfe8fb; }
 .mercato-subito { --tinta-mercato: #a3262f; --fondo-mercato: #fbe3e5; }
 .mercato-wallapop { --tinta-mercato: #276b3f; --fondo-mercato: #ddf2e3; }
+.mercato-telegram { --tinta-mercato: #13628a; --fondo-mercato: #dcf0fa; }
 .stato-mercato { display: inline-flex; align-items: center; gap: 0.3125rem; font-size: 0.875rem; font-weight: 560; white-space: nowrap; }
 .stato-mercato-bene { color: var(--verde); }
 .stato-mercato-attesa { color: var(--ambra); }
@@ -768,3 +769,42 @@ select { width: auto; max-width: 100%; padding-right: 2.25rem; cursor: pointer; 
 @media (forced-colors: active) {
   .interruttore, .bottone, .pillole button, .orari button, .linguette button[aria-selected='true'] { border: 1px solid; }
 }
+
+/* 0.6.0: riordinare le ricerche. Le frecce prendono il posto dell'interruttore, così la riga non si allarga. */
+.ricerca-sposta { flex: none; display: flex; gap: 0.375rem; }
+.ricerca-sposta .bottone { min-width: 2.75rem; min-height: 2.75rem; padding: 0; justify-content: center; }
+.ricerca-sposta .bottone:disabled { opacity: 0.35; }
+/* Sul telefono, mentre si riordina, la foto lascia il posto al titolo. */
+@media (max-width: 40rem) { .ricerca-riordina .ricerca-link > img, .ricerca-riordina .ricerca-link > .foto-vuota { display: none; } .ricerca-riordina { padding-right: 0.625rem; } }
+/* 0.6.0: gli urgenti. Rosso caldo, ma il testo resta leggibile (contrasto oltre 4,5:1). */
+.chip-urgente { background: #fde7e4; color: #a3170b; font-weight: 650; }
+.urgenti-fascia { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 0 0 1rem; padding: 0.75rem 1rem; border-radius: var(--raggio); background: #fde7e4; color: #7a1208; font-weight: 600; }
+.urgenti-fascia a { color: inherit; }
+@media (forced-colors: active) { .chip-urgente, .urgenti-fascia { border: 2px solid CanvasText; } }
+.urgenza { display: grid; gap: 0.75rem; }
+.urgenza-dettagli { display: grid; gap: 0.75rem; margin: 0; padding: 1rem; border: 1px solid var(--bordo); border-radius: var(--raggio); min-width: 0; }
+.urgenza-dettagli legend { padding: 0 0.375rem; font-weight: 650; }
+.urgenza-condizioni { display: grid; gap: 0.75rem; grid-template-columns: minmax(0, 1fr); padding-left: 1.75rem; }
+.scelta-radio { display: flex; align-items: center; gap: 0.625rem; min-height: 2.75rem; }
+.scelta-radio input { width: 1.25rem; height: 1.25rem; accent-color: var(--viola); }
+.urgenza-ripeti { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
+.urgenza-ripeti input { width: 4.5rem; min-height: 2.75rem; margin: 0 0.375rem; padding: 0.375rem 0.625rem; border: 1px solid var(--bordo); border-radius: 0.625rem; font: inherit; }
+.campo-in-riga { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.campo-in-riga select { min-height: 2.75rem; }
+.riepilogo-urgenza { margin: 0.75rem 0 0; color: #7a1208; font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 40rem) { .urgenza-condizioni { padding-left: 0; } }
+
+/* Gruppi Telegram (0.6.0) */
+.gruppi-telegram { display: grid; gap: 1rem; justify-items: start; }
+.gruppi-telegram > form { display: grid; gap: 1rem; justify-items: start; width: 100%; }
+.gruppi-telegram .campo { width: min(100%, 22rem); }
+.gruppi-telegram .nota { width: 100%; }
+.elenco-semplice { display: grid; gap: 0.4rem; padding-left: 1.1rem; list-style: disc; color: var(--tenue); }
+.gruppi-scelti { display: grid; gap: 0.5rem; width: 100%; }
+.gruppi-scelti li { display: flex; gap: 0.5rem; align-items: baseline; overflow-wrap: anywhere; }
+.gruppi-scelti svg { flex: none; color: var(--tenue); position: relative; top: 2px; }
+.scelta-gruppi-testa { display: grid; gap: 1rem; }
+.scelta-gruppi { display: grid; max-height: min(55vh, 28rem); overflow-y: auto; border: 1px solid var(--linea); border-radius: 0.75rem; margin-top: 0.75rem; }
+.scelta-gruppi li + li { border-top: 1px solid var(--linea); }
+.scelta-gruppi label { display: flex; gap: 0.75rem; align-items: center; padding: 0.65rem 0.85rem; cursor: pointer; overflow-wrap: anywhere; min-height: 2.75rem; }
+.scelta-gruppi input { flex: none; width: 1.15rem; height: 1.15rem; accent-color: var(--viola); }

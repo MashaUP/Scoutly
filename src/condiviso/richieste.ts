@@ -132,7 +132,8 @@ const euroIntero = (c: number, su: boolean): string => String(su ? Math.ceil(c /
 export function linkMercato(spec: Spec, fonte: Fonte, nome = nomiDi(spec)[0] ?? ''): string | null {
   const e = specPer(spec, fonte);
   if (fonte === 'vinted') return richiesteVinted(spec)[0]?.indirizzo ?? null;
-  if (!nome.trim()) return null;
+  // I gruppi Telegram non hanno una pagina di ricerca: gli annunci portano al loro messaggio.
+  if (!nome.trim() || fonte === 'telegram') return null;
   if (fonte === 'subito') return `https://www.subito.it/annunci-italia/vendita/usato/?${new URLSearchParams({ q: nome.trim() })}`;
   if (fonte === 'wallapop') {
     const p = new URLSearchParams({ keywords: nome.trim() });

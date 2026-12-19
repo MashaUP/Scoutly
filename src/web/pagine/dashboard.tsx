@@ -18,9 +18,12 @@ const STATI: Record<string, { nome: string; tono: string }> = {
 };
 
 export function statoDi(m: Marketplace): { nome: string; tono: string; testo: string } {
-  const s = m.accesa ? STATI[m.stato] ?? STATI.spenta! : STATI.spenta!;
+  const s = m.accesa ? (m.email && (m.stato === 'ferma' || m.stato === 'manuale') ? STATI.attiva! : STATI[m.stato] ?? STATI.spenta!) : STATI.spenta!;
+  const fermo = m.stato === 'ferma' || m.stato === 'manuale';
   const testo = !m.accesa ? 'Spento da te' : m.id === 'wallapop' ? m.nota
-    : m.finoA ? `Riprende ${tra(m.finoA)}` : m.motivo ?? (m.ultima ? `Ultimo controllo ${fa(m.ultima)}` : m.nota);
+    // Subito con le pagine rifiutate ma le email che arrivano: funziona, e va detto così.
+    : m.email && fermo ? `Legge gli avvisi email${m.email.ultima ? `, l'ultimo ${fa(m.email.ultima)}` : ''} · le pagine le rifiuta questo server${m.finoA ? `, riprova ${tra(m.finoA)}` : ''}`
+      : m.finoA ? `Riprende ${tra(m.finoA)}` : m.motivo ?? (m.ultima ? `Ultimo controllo ${fa(m.ultima)}` : m.nota);
   return { ...s, testo };
 }
 
