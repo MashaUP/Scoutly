@@ -18,10 +18,13 @@ import type { Utente } from '../../src/server/http/accesso.ts';
 import { marketplace, trovati } from '../../src/server/http/dati.ts';
 import { acquistato, etichetta, ignora, salva } from '../../src/server/motore/azioni.ts';
 import { passo } from '../../src/server/motore/lettore.ts';
+import { controllaPosta } from '../../src/server/motore/posta.ts';
 import { pulisciEbay } from '../../src/server/motore/pulizia.ts';
 import { aggiornaRicerca, azioneMultipla, creaGruppo, duplicaRicerca, eliminaGruppo, salvaRicerca } from '../../src/server/motore/ricerche.ts';
 import { mondo, spec, type Mondo } from '../aiuti.ts';
 import { ROBOTS_VERO } from '../finti/vinted.ts';
+import { ROBOTS_SUBITO } from '../finti/subito.ts';
+import { CHIAVI_FINTE } from '../finti/ebay.ts';
 
 const MIGRAZIONI = join(import.meta.dirname, '../../migrazioni');
 
@@ -428,8 +431,8 @@ describe('HTTP della 0.3.0', () => {
     assert.deepEqual(storico.map((x) => x.cosa[0]), ['Messa in pausa', 'Nome: «Everdell» → «Everdell base»', 'Creata']);
     assert.deepEqual((await chiama('GET', '/api/gruppi')).j.voci, [{ id: g, nome: 'Da regalare', ricerche: 2 }]);
     const mercati = (await chiama('GET', '/api/marketplace')).j as { voci: { id: string; statoMercato: string; accesso: string }[]; ritmi: Record<string, unknown> };
-    assert.deepEqual(mercati.voci.map((x) => [x.id, x.statoMercato, x.accesso]), [['vinted', 'attivo', 'pagina'], ['ebay', 'attivo', 'api'], ['subito', 'non_configurato', 'posta'], ['wallapop', 'solo_link', 'link']]);
-    assert.deepEqual(Object.keys(mercati.ritmi), ['vinted', 'ebay']);
+    assert.deepEqual(mercati.voci.map((x) => [x.id, x.statoMercato, x.accesso]), [['vinted', 'attivo', 'pagina'], ['ebay', 'attivo', 'api'], ['subito', 'attivo', 'pagina'], ['wallapop', 'solo_link', 'link']]);
+    assert.deepEqual(Object.keys(mercati.ritmi), ['vinted', 'ebay', 'subito']);
   });
 
   it('pausa degli avvisi, riepilogo e ribassi dalle impostazioni', async () => {
@@ -549,6 +552,132 @@ describe('eBay senza chiavi: le pagine del sito, come Vinted', () => {
       { id_esterno: 'v1|602|0', disponibilita: 'chiuso' }, { id_esterno: 'v1|603|0', disponibilita: 'rimosso' },
     ]);
     assert.deepEqual(m.ebay.pagineDescrizioni.map((x) => x.percorso), ['/itmdesc/601'], 'per un preferito la descrizione non serve');
+  });
+});
+
+describe('eBay: dalle pagine alle chiavi', () => {
+  it('se eBay rifiuta il server (403), con le chiavi salvate riparte subito con l\'interfaccia ufficiale', async () => {
+    const m = await mondo({ modo: 'casa', env: { EBAY_CLIENT_ID: '', EBAY_CLIENT_SECRET: '', EBAY_TOKEN_VERIFICA: '' } });
+    try {
+      const app = creaApp(m.ctx) as unknown as Hono;
+      const chiama = async (metodo: string, percorso: string, corpo?: unknown): Promise<{ stato: number; j: Record<string, unknown> }> => {
+        const r = await app.request(`http://localhost:3999${percorso}`, { method: metodo, headers: { host: 'localhost:3999', ...(metodo === 'GET' ? {} : { origin: 'http://localhost:3999', 'content-type': 'application/json' }) }, ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }) });
+        return { stato: r.status, j: (await r.json().catch(() => ({}))) as Record<string, unknown> };
+      };
+      const u = await m.utente('Andrea', { ruolo: 'gestore' });
+      m.ebay.oggetti = [{ id: 'v1|801|0', titolo: 'Arkham Horror LCG', prezzo: 35 }];
+      await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Arkham Horror', fonti: ['ebay'] }) });
+      m.ebay.sito = '403';
+      await m.leggiEbay();
+      assert.equal((await m.db.uno<{ stato: string }>(`select stato from fonti where id = 'ebay'`))!.stato, 'ferma', 'come su Railway il 18/12: «Riprende domani»');
+      const r = await chiama('PUT', '/api/gestione/ebay', { id: CHIAVI_FINTE.id, segreto: CHIAVI_FINTE.segreto, verifica: 'verifica_finta_scoutly_0123456789_abcdefghij' });
+      assert.deepEqual([r.stato, r.j.ok], [200, true]);
+      assert.deepEqual(await m.db.uno(`select stato, motivo, fino_a from fonti where id = 'ebay'`), { stato: 'attiva', motivo: null, fino_a: null }, 'niente attesa fino a domani');
+      const pagineSito = m.ebay.pagineSito.length;
+      m.orologio.avanti(1);
+      await m.leggiEbay();
+      assert.equal(m.ebay.ricerche.length, 1, 'adesso l\'interfaccia ufficiale');
+      assert.equal(m.ebay.pagineSito.length, pagineSito, 'le pagine del sito non si aprono più');
+      assert.deepEqual((await riscontri(m)).map((x) => x.titolo), ['Arkham Horror LCG']);
+      const utente = (await m.db.uno<Utente>('select * from utenti where id = $1', [u]))!;
+      assert.deepEqual((await marketplace(m.ctx, utente)).filter((v) => v.id === 'ebay').map((v) => [v.accesso, v.statoMercato]), [['api', 'attivo']]);
+    } finally { await m.chiudi(); }
+  });
+});
+
+describe('Subito dalle pagine del sito, come Vinted', () => {
+  let m: Mondo;
+  before(async () => { m = await mondo(); });
+  after(() => m.chiudi());
+  beforeEach(async () => { await pulito(m); m.subito.comportamento = 'normale'; m.subito.annunci = []; m.subito.richieste = []; m.subito.robots = ROBOTS_SUBITO; });
+
+  it('legge la pagina dei risultati con il suo nome e il robots.txt; la descrizione arriva con i risultati', async () => {
+    const u = await m.utente();
+    await m.canale(u, 'telegram', '555');
+    m.subito.annunci = [
+      { id: 668613347, titolo: 'Eldritch Horror - Strane Rovine', prezzo: 30, citta: 'Fidenza', sigla: 'PR', data: '2026-11-16 16:19:43', condizione: 'Nuovo - mai usato in confezione originale' },
+      { id: 664456104, titolo: 'Gioco da tavolo Lovecraft', prezzo: 50, descrizione: 'Eldritch Horror completo, in italiano', citta: 'Milano', sigla: 'MI' },
+      { id: 643259096, titolo: 'Eldritch Horror Italiano', prezzo: 145 },
+      { id: 600000001, titolo: 'Eldritch Horror in evidenza', prezzo: 20, evidenza: true },
+    ];
+    const r = await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Eldritch Horror', prezzoA: 6000, fonti: ['subito'], ambito: 'entrambi' }) });
+    await m.leggiSubito();
+    assert.deepEqual(m.subito.richieste.map((x) => x.percorso), ['/robots.txt', '/annunci-italia/vendita/usato/'], 'robots.txt prima, poi una pagina');
+    const p = m.subito.pagine[0]!;
+    assert.deepEqual(Object.fromEntries(p.parametri), { q: 'eldritch horror', order: 'datedesc' }, 'nel titolo e nella descrizione: niente qso');
+    assert.match(String(p.intestazioni['user-agent']), /^Scoutly\/\d+\.\d+\.\d+ /);
+    assert.equal(p.intestazioni.cookie, undefined);
+    assert.equal(m.subito.pagineAnnunci.length, 0, 'la descrizione c\'è già: nessuna pagina di annuncio');
+    const righe = await riscontri(m, r);
+    assert.deepEqual(righe.map((x) => [x.titolo, x.corrispondenza, x.esito]).sort(), [
+      ['Eldritch Horror - Strane Rovine', 'precisa', 'avviso'], ['Eldritch Horror Italiano', 'esclusa', 'scartato'], ['Gioco da tavolo Lovecraft', 'parziale', 'avviso'],
+    ], '145 € è oltre il massimo; quello in evidenza non si guarda');
+    assert.deepEqual(await m.db.uno(`select id_esterno, url, prezzo, condizione, luogo, foto, pubblicato_il from annunci where id_esterno = '668613347'`), {
+      id_esterno: '668613347', url: 'https://www.subito.it/hobby-collezionismo/eldritch-horror-strane-rovine-fidenza-668613347.htm', prezzo: 3000, condizione: 'Nuovo', luogo: 'Fidenza (PR)',
+      foto: 'https://images.sbito.it/api/v1/sbt-ads-images-pro/images/f4/finta-668613347?rule=vertical-mini-card-1x-auto', pubblicato_il: new Date('2026-11-16T15:19:43Z'),
+    });
+    assert.doesNotMatch(JSON.stringify(await m.db.q(`select * from annunci where fonte = 'subito'`)), /126107328/, 'niente sul venditore');
+    m.subito.annunci.unshift({ id: 670000001, titolo: 'Eldritch Horror base', prezzo: 40 });
+    m.orologio.vai('2026-12-15T07:00:30Z');
+    await m.leggiSubito();
+    assert.equal(await avvisi(m), 1);
+    assert.equal(m.subito.richieste.filter((x) => x.percorso === '/robots.txt').length, 1, 'robots.txt si rilegge una volta al giorno');
+  });
+
+  it('solo nel titolo: chiede qso=true; il robots.txt che dice di no ferma Subito, non Vinted', async () => {
+    const u = await m.utente();
+    m.vinted.annunci = [{ id: 1, titolo: 'Root gioco da tavolo', prezzo: 30 }];
+    m.subito.annunci = [{ id: 610000001, titolo: 'Root gioco da tavolo', prezzo: 30 }];
+    await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Root', fonti: ['vinted', 'subito'] }) });
+    m.subito.robots = 'User-agent: *\nDisallow: /annunci-italia/\n';
+    await m.leggiSubito();
+    assert.equal(m.subito.pagine.length, 0);
+    const f = (await m.db.uno<{ stato: string; motivo: string }>(`select stato, motivo from fonti where id = 'subito'`))!;
+    assert.equal(f.stato, 'ferma');
+    assert.match(f.motivo, /robots\.txt di Subito/);
+    assert.equal(await m.leggi(), 1, 'Vinted continua');
+    await m.db.q(`update fonti set stato = 'attiva', motivo = null, fino_a = null, dati = '{}' where id = 'subito'`);
+    m.subito.robots = ROBOTS_SUBITO;
+    m.orologio.vai('2026-12-15T07:00:30Z');
+    await m.leggiSubito();
+    assert.deepEqual(Object.fromEntries(m.subito.pagine[0]!.parametri), { q: 'root', qso: 'true', order: 'datedesc' });
+    assert.deepEqual((await riscontri(m)).map((x) => x.fonte).sort(), ['subito', 'vinted']);
+  });
+
+  it('403 ferma solo Subito fino al giorno dopo; una pagina cambiata è un errore di contratto', async () => {
+    const u = await m.utente();
+    await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'HeroQuest', fonti: ['subito'] }) });
+    m.subito.comportamento = '403';
+    await m.leggiSubito();
+    const f = (await m.db.uno<{ stato: string; motivo: string }>(`select stato, motivo from fonti where id = 'subito'`))!;
+    assert.equal(f.stato, 'ferma');
+    assert.match(f.motivo, /Subito ha rifiutato la lettura \(403\)/);
+    await m.db.q(`update fonti set stato = 'attiva', motivo = null, fino_a = null, dati = '{}' where id = 'subito'`);
+    m.subito.comportamento = 'rotto';
+    m.orologio.vai('2026-12-15T07:00:30Z');
+    await m.leggiSubito();
+    assert.match((await m.db.uno<{ motivo: string }>(`select motivo from fonti where id = 'subito'`))!.motivo, /forma conosciuta/);
+  });
+
+  it('un preferito tolto da Subito (410) diventa «Rimosso»; lo stesso annuncio via email non si sdoppia', async () => {
+    const u = await m.utente();
+    m.subito.annunci = [{ id: 655555555, titolo: 'Spirit Island', prezzo: 40 }];
+    const r = await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Spirit Island', fonti: ['subito'] }) });
+    await m.leggiSubito();
+    // Lo stesso annuncio arriva anche da un avviso email inoltrato: stesso numero, un annuncio solo.
+    const mio = `scoutly.prova+${(await m.db.uno<{ c: string }>('select indirizzo_subito as c from utenti where id = $1', [u]))!.c}@gmail.com`;
+    const html = Buffer.from('<p>Novità per la tua ricerca</p><a href="https://www.subito.it/hobby-collezionismo/spirit-island-roma-655555555.htm">Spirit Island</a> 40 €').toString('base64');
+    m.imap.arriva(`Delivered-To: scoutly.prova@gmail.com\nX-Forwarded-To: ${mio}\nFrom: Subito <noreply@subito.it>\nTo: andrea@gmail.com\nSubject: Novita\nMessage-ID: <si@subito.it>\nMIME-Version: 1.0\nContent-Type: text/html; charset=utf-8\nContent-Transfer-Encoding: base64\n\n${html}\n`, m.orologio.ora());
+    assert.equal(await controllaPosta(m.ctx), 1);
+    assert.equal((await m.db.uno<{ n: number }>(`select count(*)::int as n from annunci where fonte = 'subito'`))!.n, 1);
+    await salva(m.ctx, u, (await m.db.uno<{ id: string }>('select id from riscontri'))!.id, true);
+    await azioneMultipla(m.ctx, u, [r], 'pausa');
+    m.subito.annunci[0]!.cancellato = true;
+    m.orologio.avanti(25 * 60);
+    await m.leggiSubito();
+    assert.deepEqual(await m.db.uno('select disponibilita from annunci'), { disponibilita: 'rimosso' });
+    assert.equal(m.subito.pagineAnnunci.length, 1);
+    assert.equal((await m.db.uno<{ n: number }>(`select count(*)::int as n from annunci where fonte = 'subito'`))!.n, 1);
   });
 });
 

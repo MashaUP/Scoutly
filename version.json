@@ -1,9 +1,10 @@
 {
-  "version": "0.4.0",
-  "date": "2026-12-18",
+  "version": "0.5.0",
+  "date": "2026-12-19",
   "notes": [
-    "eBay funziona senza collegare niente: Scoutly legge la pagina pubblica dei risultati, come per Vinted. Le chiavi ufficiali diventano facoltative.",
-    "Wallapop come link pronto da aprire, anche nel riepilogo del giorno. Subito resta con gli avvisi email; Gmail si collega anche in sola lettura.",
+    "Subito funziona senza collegare niente: Scoutly legge la pagina pubblica dei risultati, come per Vinted ed eBay. Gli avvisi email di Subito diventano facoltativi.",
+    "eBay legge la pagina pubblica dei risultati anche senza chiavi. Con le chiavi ufficiali usa l'interfaccia di eBay e, appena le salvi, riparte anche se era fermo.",
+    "Wallapop come link pronto da aprire, anche nel riepilogo del giorno. Gmail si collega anche in sola lettura per gli avvisi di Subito.",
     "Regole per ogni marketplace: prezzo, dove cercare, ogni quanto e avvisi diversi per Vinted, eBay e gli altri.",
     "Cerca nel titolo, nella descrizione o in entrambi; parole alternative, frase esatta, errori di battitura e traduzioni a scelta.",
     "Ricerche: modifica, duplica, gruppi, azioni su più ricerche insieme e storico delle modifiche. Si può partire dal link di un annuncio.",

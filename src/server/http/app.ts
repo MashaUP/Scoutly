@@ -20,7 +20,7 @@ const TIPI: Record<string, string> = {
   '.webmanifest': 'application/manifest+json; charset=utf-8', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
 };
 
-const CSP = ['default-src \'self\'', 'script-src \'self\'', 'style-src \'self\'', 'img-src \'self\' data: https://*.vinted.net https://*.ebayimg.com', 'font-src \'self\'', 'connect-src \'self\'', 'worker-src \'self\'', 'manifest-src \'self\'', 'frame-ancestors \'none\'', 'base-uri \'none\'', 'form-action \'self\'', 'object-src \'none\''].join('; ');
+const CSP = ['default-src \'self\'', 'script-src \'self\'', 'style-src \'self\'', 'img-src \'self\' data: https://*.vinted.net https://*.ebayimg.com https://images.sbito.it', 'font-src \'self\'', 'connect-src \'self\'', 'worker-src \'self\'', 'manifest-src \'self\'', 'frame-ancestors \'none\'', 'base-uri \'none\'', 'form-action \'self\'', 'object-src \'none\''].join('; ');
 
 /** Secchiello di richieste per persona o indirizzo: ferma le raffiche, non l'uso normale. */
 function limite(massimo: number, finestraMs: number): (chiave: string) => boolean {

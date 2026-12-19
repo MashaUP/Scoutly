@@ -10,7 +10,8 @@ import { chiaveVinted, indirizzoVinted, leggiLinkVinted, type RichiestaVinted } 
 
 export type RichiestaPiano =
   | { fonte: 'vinted'; chiave: string; indirizzo: string; richiesta: RichiestaVinted }
-  | { fonte: 'ebay'; chiave: string; indirizzo: string };
+  | { fonte: 'ebay'; chiave: string; indirizzo: string }
+  | { fonte: 'subito'; chiave: string; indirizzo: string };
 
 /** L'interfaccia Browse di eBay. In prova l'origine cambia, il percorso no. */
 export const EBAY_API = 'https://api.ebay.com';
@@ -98,8 +99,28 @@ export function paginaEbay(api: string): string {
   return `https://www.ebay.it/sch/i.html?${p}`;
 }
 
-/** Tutte le letture di una ricerca. Subito arriva per email e Wallapop si guarda a mano: niente letture. */
-export const richiesteDi = (spec: Spec): RichiestaPiano[] => [...richiesteVinted(spec), ...richiesteEbay(spec)];
+/**
+ * Subito: la pagina dei risultati in tutta Italia, tra gli annunci in vendita. Parametri visti sul sito vero il 18/12/2026:
+ * `q`, `qso=true` (solo nel titolo), `order=datedesc` (più recenti, anche di serie). I prezzi (`ps`, `pe`) lì non filtrano: li controlla Scoutly.
+ */
+export function richiesteSubito(spec: Spec): RichiestaPiano[] {
+  if (!spec.fonti.includes('subito')) return [];
+  const soloTitolo = ambitoPer(spec, 'subito') === 'titolo';
+  const uniche = new Map<string, RichiestaPiano>();
+  for (const nome of nomiDi(spec)) {
+    const q = parole(nome).join(' ');
+    if (!q) continue;
+    const p = new URLSearchParams({ q });
+    if (soloTitolo) p.set('qso', 'true');
+    p.set('order', 'datedesc');
+    const chiave = `subito|${q}|${soloTitolo ? 'titolo' : 'tutto'}`;
+    if (!uniche.has(chiave)) uniche.set(chiave, { fonte: 'subito', chiave, indirizzo: `https://www.subito.it/annunci-italia/vendita/usato/?${p}` });
+  }
+  return [...uniche.values()];
+}
+
+/** Tutte le letture di una ricerca. Wallapop si guarda a mano: niente letture. */
+export const richiesteDi = (spec: Spec): RichiestaPiano[] => [...richiesteVinted(spec), ...richiesteEbay(spec), ...richiesteSubito(spec)];
 
 /** Euro interi, larghi: il minimo per difetto e il massimo per eccesso, così nessun annuncio giusto resta fuori. */
 const euroIntero = (c: number, su: boolean): string => String(su ? Math.ceil(c / 100) : Math.floor(c / 100));

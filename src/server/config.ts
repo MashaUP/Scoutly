@@ -24,6 +24,7 @@ export type Config = {
   vinted: { intervalloSec: number; pagineGiorno: number; dettagliGiorno: number; dettagliGiro: number; attesaMs: number; base: string | null };
   /** Chiavi dall'ambiente; se mancano, quelle scritte dal gestore in Impostazioni. */
   ebay: { id: string | null; segreto: string | null; tokenVerifica: string | null; base: string; sito: string | null; intervalloSec: number; chiamateGiorno: number; dettagliGiorno: number; dettagliGiro: number; attesaMs: number };
+  subito: { intervalloSec: number; pagineGiorno: number; dettagliGiorno: number; dettagliGiro: number; attesaMs: number; base: string | null };
 };
 
 type Ambiente = Record<string, string | undefined>;
@@ -104,6 +105,16 @@ export async function leggiConfig(env: Ambiente = process.env): Promise<Config> 
       dettagliGiorno: numero(env.EBAY_DETTAGLI_GIORNO, 150, 0, 1000),
       dettagliGiro: numero(env.EBAY_DETTAGLI_GIRO, 4, 0, 10),
       attesaMs: prova ? numero(env.EBAY_ATTESA_MS, 20_000, 10, 60_000) : 20_000,
+    },
+    subito: {
+      // Come Vinted: almeno 20 secondi tra una pagina e l'altra, al massimo 1.000 al giorno; il minimo si abbassa solo nei test.
+      intervalloSec: numero(env.SUBITO_INTERVALLO_SEC, 30, prova ? 0 : 20, 3600),
+      pagineGiorno: numero(env.SUBITO_PAGINE_GIORNO, 1000, 1, 1000),
+      // Pagine dei singoli annunci, solo per ricontrollare i preferiti: la descrizione arriva già con i risultati.
+      dettagliGiorno: numero(env.SUBITO_DETTAGLI_GIORNO, 150, 0, 300),
+      dettagliGiro: numero(env.SUBITO_DETTAGLI_GIRO, 4, 0, 10),
+      attesaMs: prova ? numero(env.SUBITO_ATTESA_MS, 25_000, 10, 60_000) : 25_000,
+      base: finto('SUBITO_FINTO'),
     },
   };
 }

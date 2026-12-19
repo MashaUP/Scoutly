@@ -56,6 +56,15 @@ Solo link, nessuna lettura: le condizioni d'uso vietano i programmi automatici e
 - `ps` e `pe` (prezzo da, a) aggiunti all'indirizzo **non** filtrano: è uscito un annuncio da 250 €. Per questo il link porta solo il nome.
 - Gli annunci hanno indirizzi `https://www.subito.it/<categoria>/<nome-e-città>-<numero>.htm`: partendo da un link, il nome contiene anche la città e va ritoccato.
 
+**Pagina dei risultati, letta da Scoutly dalla 0.5.0** (misurata il 18/12 dal browser, ricontrollata la sera):
+- `robots.txt`: `Allow: /`; chiude le pagine successive (`*/?o=*`, `*&o=*`), `/vi/`, `/utente/` e altre aree. La pagina dei risultati e quelle degli annunci sono permesse. Il commento in testa al file vieta i programmi automatici senza permesso: rischio scelto da Andrea come per Vinted.
+- Parametri: `q` (parole), `qso=true` (solo nel titolo, funziona), `order=datedesc` (dai più recenti, è anche il valore di serie; `order=priceasc` funziona, quindi il parametro è letto).
+- I dati stanno in `<script id="__NEXT_DATA__" type="application/json">`, in `props.pageProps.initialState.items`: `originalList` (gli annunci), `total`, `totalPages`, `hasError`, `boostedItems` e `galleryList` (viste vuote), più `loading`, `advFrequency`, `shouldSearchAgain`.
+- Ogni voce di `originalList`: `kind: "AdItem"`, `urn` (`id:ad:<uuid>:list:<numero>`, il numero è quello dell'indirizzo e delle email), `subject`, `body` (la descrizione intera), `date` («2026-12-18 17:32:14», ora di Roma), `type.key` (`s` = vendita), `features['/price'].values[0]` (`{ key: "78", value: "78 €" }`), `features['/item_condition'].values[0].value` («Nuovo - mai usato in confezione originale»), `geo.town.value` e `geo.city.shortName`, `images[].cdnBaseUrl` su `images.sbito.it` (la miniatura con `?rule=vertical-mini-card-1x-auto`), `urls.default`, `category`, `advertiser` (non si legge).
+- Pagina di un annuncio: JSON-LD `Product` con `offers.price` (numero all'inglese) e `offers.priceCurrency`. Un numero che non esiste risponde **410**.
+
+**Dedotto, mai visto:** la pagina di una verifica; la forma delle voci di `boostedItems` (Scoutly non le usa); come la pagina di un annuncio venduto indica la disponibilità.
+
 ## eBay, pagine del sito, 18 dicembre 2026 (sera)
 
 Andrea vuole eBay come Vinted, senza chiavi. Misure dal suo browser; le richieste di prova sono state fatte senza cookie (`credentials: 'omit'`), il più vicino possibile a una lettura dal server. Da un server vero non è ancora stato provato.
@@ -93,9 +102,9 @@ Andrea vuole eBay come Vinted, senza chiavi. Misure dal suo browser; le richiest
 - 8.2(c) e 9.7: niente id degli utenti di eBay; niente copie o distribuzione oltre l'uso permesso. Scoutly non legge il venditore ed esclude eBay dalle esportazioni.
 - Cancellazione degli account: tutte le applicazioni devono iscriversi alle notifiche. eBay manda `GET <indirizzo>?challenge_code=…` e vuole `{"challengeResponse": sha256(codice + token di verifica + indirizzo)}`; il token ha 32-80 caratteri (lettere, numeri, `_`, `-`). Le notifiche vere arrivano in POST: Scoutly risponde 204 senza fare altro, perché non conserva dati degli utenti di eBay (la firma `x-ebay-signature` non si controlla).
 
-## Subito
+## Subito, avvisi email (facoltativi)
 
-Le condizioni vietano robot e raccolta automatica: Scoutly non apre mai il sito. Legge le email che Subito manda alla persona e che la persona inoltra.
+Fino alla 0.4.0 Scoutly non apriva il sito e leggeva solo le email che Subito manda alla persona e che la persona inoltra. Dalla 0.5.0 legge la pagina dei risultati (sopra); gli inoltri restano possibili.
 
 **Dedotto, mai visto:** la forma di quelle email. Si cercano i link agli annunci (`www.subito.it/…-123456789.htm`), anche dentro un link di tracciamento, e titolo e prezzo lì vicino. Serve un'email vera per confermarlo.
 

@@ -26,7 +26,7 @@ export function StatoMercatoEtichetta({ stato }: { stato: StatoMercato }) {
 export const COME: Record<Fonte, string> = {
   vinted: 'Guarda da solo negli orari scelti',
   ebay: 'Guarda da solo negli orari scelti',
-  subito: 'Legge gli avvisi email delle ricerche salvate su Subito',
+  subito: 'Guarda da solo negli orari scelti',
   wallapop: 'Solo link: prepara la ricerca, la apri tu',
 };
 

@@ -1,19 +1,21 @@
 // I marketplace che Scoutly legge da solo, tutti con la stessa forma. Ognuno ha il suo ciclo, il suo ritmo, il suo tetto e il suo stato:
 // se uno si ferma, gli altri continuano. Subito (email inoltrate) e Wallapop (solo link) non leggono niente e non sono qui.
 // eBay: senza chiavi legge le pagine pubbliche del sito come Vinted (ebay-pagine.ts); con le chiavi usa l'interfaccia ufficiale (ebay.ts).
+// Subito: le pagine pubbliche del sito (subito-pagine.ts), con il suo robots.txt rispettato come quello di Vinted.
 
 import { annota, type Contesto } from '../contesto.ts';
 import type { AnnuncioLetto, Disponibilita, Fonte } from '../../condiviso/tipi.ts';
 import { annuncioEbayDettaglio, cercaEbay, type Chiamata } from './ebay.ts';
 import { leggiAnnuncioEbaySito, leggiRicercaEbay } from './ebay-pagine.ts';
+import { controllaBloccoSubito, leggiAnnuncioSubito, leggiRicercaSubito } from './subito-pagine.ts';
 import { ErroreFonte } from './errori.ts';
 import { robotsPermette } from './robots.ts';
 import { controllaBlocco, leggiAnnuncio, leggiRicerca, scarica, type Categoria, type FiltroLetto, type Lettore } from './vinted.ts';
 
 export type PaginaLetta = { annunci: AnnuncioLetto[]; totale: number | null; filtri: FiltroLetto[]; note: string[]; modo?: string; categorie?: Categoria[] | null };
 export type Dettaglio = { descrizione: string | null; disponibilita: Disponibilita | null; prezzo: number | null; valuta: string | null };
-export type FonteLetta = Extract<Fonte, 'vinted' | 'ebay'>;
-export const FONTI_LETTE: readonly FonteLetta[] = ['vinted', 'ebay'];
+export type FonteLetta = Extract<Fonte, 'vinted' | 'ebay' | 'subito'>;
+export const FONTI_LETTE: readonly FonteLetta[] = ['vinted', 'ebay', 'subito'];
 
 export type Connettore = {
   fonte: FonteLetta;
@@ -42,16 +44,16 @@ export const lettoreDi = (ctx: Contesto): Lettore => ({
   attesaMs: ctx.cfg.vinted.attesaMs, base: ctx.cfg.vinted.base,
 });
 
-/** robots.txt si rilegge una volta al giorno. Se un giorno dicesse di no, Scoutly non legge. */
-async function permessoRobots(ctx: Contesto, indirizzo: string, dati: Record<string, unknown>): Promise<boolean> {
+/** robots.txt si rilegge una volta al giorno. Se un giorno dicesse di no, Scoutly non legge. Vale per Vinted e Subito, non per eBay. */
+async function permessoRobots(ctx: Contesto, indirizzo: string, dati: Record<string, unknown>, fonte: 'vinted' | 'subito' = 'vinted'): Promise<boolean> {
   const u = new URL(indirizzo);
   const noti = (dati.robots ?? {}) as Record<string, { testo: string; quando: string }>;
   let mio = noti[u.host];
   if (!mio || ctx.ora().getTime() - Date.parse(mio.quando) > 86_400_000) {
-    const r = await scarica(`https://${u.host}/robots.txt`, lettoreDi(ctx));
-    if (r.stato === 403 || r.stato === 429 || r.stato >= 500) controllaBlocco(r.stato, r.intestazioni, r.testo);
+    const r = await scarica(`https://${u.host}/robots.txt`, fonte === 'subito' ? lettoreSubito(ctx) : lettoreDi(ctx));
+    if (r.stato === 403 || r.stato === 429 || r.stato >= 500) (fonte === 'subito' ? controllaBloccoSubito : controllaBlocco)(r.stato, r.intestazioni, r.testo);
     mio = { testo: r.stato === 200 ? r.testo.slice(0, 100_000) : '', quando: ctx.ora().toISOString() };
-    await ctx.db.q(`update fonti set dati = jsonb_set(dati, '{robots}', coalesce(dati->'robots', '{}'::jsonb) || $1::jsonb) where id = 'vinted'`, [JSON.stringify({ [u.host]: mio })]);
+    await ctx.db.q(`update fonti set dati = jsonb_set(dati, '{robots}', coalesce(dati->'robots', '{}'::jsonb) || $1::jsonb) where id = $2`, [JSON.stringify({ [u.host]: mio }), fonte]);
     dati.robots = { ...noti, [u.host]: mio };
   }
   return robotsPermette(mio.testo, AGENTE, u.pathname + u.search);
@@ -105,8 +107,30 @@ export const EBAY: Connettore = {
   },
 };
 
-export const CONNETTORI: Record<FonteLetta, Connettore> = { vinted: VINTED, ebay: EBAY };
-export const connettore = (f: Fonte): Connettore | null => (f === 'vinted' || f === 'ebay' ? CONNETTORI[f] : null);
+/** Subito come Vinted: stesso nome onesto, stesso scaricatore senza cookie. */
+export const lettoreSubito = (ctx: Contesto): Lettore => ({ ...lettoreDi(ctx), nome: 'Subito', attesaMs: ctx.cfg.subito.attesaMs, base: ctx.cfg.subito.base });
+
+export const SUBITO: Connettore = {
+  fonte: 'subito', nome: 'Subito',
+  intervalloSec: (ctx) => ctx.cfg.subito.intervalloSec,
+  pagineGiorno: (ctx) => ctx.cfg.subito.pagineGiorno,
+  dettagliGiorno: (ctx) => Math.min(ctx.cfg.subito.dettagliGiorno, Math.floor(ctx.cfg.subito.pagineGiorno / 4)),
+  dettagliGiro: (ctx) => ctx.cfg.subito.dettagliGiro,
+  ricontrolloMs: 24 * 3600_000,
+  nonPronto: async () => null,
+  cerca: async (ctx, indirizzo, dati) => {
+    if (!(await permessoRobots(ctx, indirizzo, dati, 'subito'))) throw new ErroreFonte('blocco', 'Il file robots.txt di Subito non permette più di leggere i risultati.');
+    return { ...(await leggiRicercaSubito(indirizzo, lettoreSubito(ctx))), filtri: [] };
+  },
+  // La descrizione arriva con i risultati: la pagina dell'annuncio serve solo a sapere se un preferito c'è ancora.
+  dettaglio: async (ctx, a, dati) => {
+    if (!(await permessoRobots(ctx, a.url, dati, 'subito'))) throw new ErroreFonte('richiesta', 'Il file robots.txt di Subito non permette di leggere le pagine degli annunci.');
+    return leggiAnnuncioSubito(a.url, lettoreSubito(ctx));
+  },
+};
+
+export const CONNETTORI: Record<FonteLetta, Connettore> = { vinted: VINTED, ebay: EBAY, subito: SUBITO };
+export const connettore = (f: Fonte): Connettore | null => (f === 'vinted' || f === 'ebay' || f === 'subito' ? CONNETTORI[f] : null);
 
 /** Per il report: un connettore che non parte non deve far sparire gli altri. */
 export async function prontoSicuro(ctx: Contesto, c: Connettore): Promise<string | null> {

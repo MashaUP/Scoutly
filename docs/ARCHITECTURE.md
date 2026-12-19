@@ -18,7 +18,7 @@ Il codice è lo stesso: cambia `SCOUTLY_MODO`. Le stesse prove girano sui due da
 | Cartella | Cosa c'è |
 | --- | --- |
 | `src/condiviso` | Regole pure, usate dal server e dalla pagina: confronto, parole, prezzi, orari, indirizzi di Vinted, frasi del bot |
-| `src/server/fonti` | Chi legge un marketplace: `connettori.ts` (forma comune), `vinted.ts`, `ebay-pagine.ts` (eBay dal sito), `ebay.ts` (eBay con le chiavi), `subito.ts`, `robots.ts`, `errori.ts` (le classi di errore) |
+| `src/server/fonti` | Chi legge un marketplace: `connettori.ts` (forma comune), `vinted.ts`, `ebay-pagine.ts` (eBay dal sito), `ebay.ts` (eBay con le chiavi), `subito-pagine.ts` (Subito dal sito), `subito.ts` (avvisi email di Subito inoltrati), `robots.ts`, `errori.ts` (le classi di errore) |
 | `src/server/motore` | Ricerche e piani di lettura, lettore, giudizi, stato delle fonti, posta, pulizia |
 | `src/server/avvisi` | Canali, coda di consegna, Telegram e bot, email, notifiche del browser, testi, riepilogo del giorno |
 | `src/server/http` | Accesso, API, dati delle pagine, esportazione CSV ed Excel, report |
@@ -29,10 +29,10 @@ Il codice è lo stesso: cambia `SCOUTLY_MODO`. Le stesse prove girano sui due da
 
 ## Dal prodotto all'avviso
 
-1. **Ricerca.** Quello che scrive la persona diventa una `Spec` (`src/condiviso/tipi.ts`, schema 2): regole comuni più `mercati`, le regole di ogni marketplace che cambiano solo quello che dicono (un campo assente vale come le comuni, `null` vuol dire «nessun limite»). `specPer(spec, fonte)` dà le regole effettive; `aggiornaSpec` legge anche lo schema 1 della 0.2.0. `richiesteDi` traduce la ricerca in pagine di Vinted e chiamate a eBay: una per ogni nome. Subito e Wallapop non hanno richieste: email inoltrate e link pronto.
+1. **Ricerca.** Quello che scrive la persona diventa una `Spec` (`src/condiviso/tipi.ts`, schema 2): regole comuni più `mercati`, le regole di ogni marketplace che cambiano solo quello che dicono (un campo assente vale come le comuni, `null` vuol dire «nessun limite»). `specPer(spec, fonte)` dà le regole effettive; `aggiornaSpec` legge anche lo schema 1 della 0.2.0. `richiesteDi` traduce la ricerca in pagine di Vinted e di Subito e in chiamate a eBay: una per ogni nome. Wallapop non ha richieste: link pronto. Gli avvisi email di Subito inoltrati entrano come annunci letti, con lo stesso numero di quelli della pagina.
 2. **Piano.** Due persone che cercano la stessa cosa condividono la pagina letta: il `piano` è unico per indirizzo. Privati restano la ricerca e gli esiti.
 3. **Quando.** Le ore scelte dicono quando si può guardare, `intervallo` ogni quanti minuti (da 5 a 240, di serie 60). `prossimaFascia()` conta dall'inizio di ogni gruppo di ore vicine. `prossimo_il` è il momento più vicino tra quelli di chi segue il piano. Se tutte insieme le ricerche chiedono più di 950 letture al giorno (1.000 meno 50 per le anteprime), `livello()` divide il tetto: chi chiede poco ha tutto, le più fitte allargano l'intervallo.
-4. **Lettura.** Ogni marketplace che si legge ha il suo ciclo: `passo(ctx, connettore)` legge una pagina alla volta, con il suo ritmo (Vinted 30 secondi, eBay 2) e il suo tetto del giorno. Prima le anteprime, poi i piani più seguiti, poi, solo con il margine che resta, le pagine dei singoli annunci: descrizioni da leggere e preferiti da ricontrollare.
+4. **Lettura.** Ogni marketplace che si legge ha il suo ciclo: `passo(ctx, connettore)` legge una pagina alla volta, con il suo ritmo (di serie 30 secondi per Vinted, eBay e Subito) e il suo tetto del giorno. Prima le anteprime, poi i piani più seguiti, poi, solo con il margine che resta, le pagine dei singoli annunci: descrizioni da leggere e preferiti da ricontrollare.
 5. **Giudizio.** `giudicaPer()` applica le regole del marketplace e `giudica()` dà un punteggio su 100 e un motivo per ogni decisione. Se la ricerca guarda anche nella descrizione e il titolo non basta, l'annuncio aspetta in `attese_descrizione` finché la pagina non è letta (al massimo un giorno). La prima lettura, o l'anteprima fresca, è il punto di partenza: niente avvisi per quello che c'era già.
 6. **Avvisi.** Uno per canale e per annuncio, anche se lo trovano due ricerche, con la priorità. Niente avvisi se sono spenti per la ricerca o per il marketplace, se la persona li ha messi in pausa, o per annunci ignorati o acquistati: gli annunci si salvano lo stesso. Telegram e browser subito (o alla fine delle ore di silenzio), le email raccolte in un messaggio per giro, e al massimo una all'ora per indirizzo. Il riepilogo del giorno parte una volta all'ora scelta (tabella `riepiloghi`).
 
@@ -55,7 +55,7 @@ Ogni marketplace ha il suo stato nella tabella `fonti`: uno che si ferma non fer
 | Cosa succede | Classe | Cosa fa Scoutly |
 | --- | --- | --- |
 | Rete, tempo scaduto, 5xx | temporaneo | riprova dopo 1, 5 e 30 minuti; dopo 5 errori di fila pausa di 30 minuti |
-| Vinted ed eBay dal sito: 401, 403, 429, verifica, richiesta di accesso; per Vinted anche robots.txt | blocco | si ferma fino al mattino dopo; al terzo in 7 giorni, finché qualcuno non preme «Riprendi» |
+| Vinted, eBay e Subito dal sito: 401, 403, 429, verifica, richiesta di accesso; per Vinted e Subito anche robots.txt | blocco | si ferma fino al mattino dopo; al terzo in 7 giorni, finché qualcuno non preme «Riprendi» |
 | eBay con le chiavi: chiavi rifiutate (401, 403) | autenticazione | si ferma finché non si sistemano le chiavi; nessun conteggio di stop |
 | eBay con le chiavi: 429, chiamate del giorno finite | limite | pausa fino al giorno dopo |
 | Pagina o risposta irriconoscibile | contratto | come un blocco: meglio niente che annunci letti a metà |
@@ -71,6 +71,14 @@ Le richieste di eBay hanno sempre la forma dell'interfaccia ufficiale (`richiest
 - **Con le chiavi:** interfaccia ufficiale Browse con token «client credentials», tenuto solo in memoria. `pulisciEbay` toglie titolo, prezzo, foto e descrizione agli annunci fermi da più di 6 ore (resta il link), come chiede la licenza. Non si legge il venditore. L'indirizzo `/api/ebay/notifiche` risponde alla prova di eBay per la cancellazione degli account ed è l'unico POST senza controllo dell'origine.
 
 In tutti e due i casi eBay è escluso da statistiche, mediane, «prezzo basso», confronti, storico dei prezzi ed esportazioni.
+
+Salvare le chiavi in «Gestione › eBay» chiama `riprendiFonte`: uno stop delle pagine del sito (per esempio un 403 dal server) si azzera e eBay riparte subito con l'interfaccia.
+
+## Subito: dal sito, email facoltative
+
+- **Pagina dei risultati** (`subito-pagine.ts`, dalla 0.5.0): `richiesteSubito` fa un indirizzo per nome (`q`, `qso=true` se si guarda solo il titolo, `order=datedesc`); i dati si leggono da `__NEXT_DATA__` (`items.originalList`), con la descrizione intera. Per questo un annuncio di Subito aspetta in `attese_descrizione` solo se la lista lo dà senza descrizione (una lettura della sua pagina, poi si decide con quello che c'è). Solo la prima pagina: le altre le chiude il robots.txt, che si legge una volta al giorno per sito e si tiene in `fonti.dati.robots`.
+- **Pagina dell'annuncio:** solo per ricontrollare i preferiti, una volta al giorno al massimo (`ricontrolloMs`). 410 o 404 vuol dire «Rimosso»; altrimenti il JSON-LD `Product` dà prezzo e, se c'è, disponibilità.
+- **Avvisi email inoltrati** (`subito.ts`): restano. Lo stato della casella sta in `fonti.dati.posta_ok_il`, `posta_errore` e `posta_errore_il`, non in `stato` e `motivo`: un problema della posta non ferma la lettura delle pagine.
 
 ## Aggiungere un marketplace
 

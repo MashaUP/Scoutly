@@ -96,13 +96,16 @@ describe('Più marketplace', () => {
     await pagina.getByRole('link', { name: 'Alert' }).first().click();
     await pagina.getByRole('tab', { name: 'Tutti' }).click();
     await pagina.getByRole('searchbox', { name: 'Cerca nei titoli' }).fill('completo');
+    // Il filtro parte dopo una breve pausa e la lista si aggiorna dopo la risposta: si aspetta il risultato, non si conta subito
+    // (su GitHub, più lento, il conto immediato trovava ancora la lista di prima).
+    await pagina.waitForURL(/testo=completo/);
+    await pagina.getByRole('article', { name: 'Eldritch Horror gioco da tavolo' }).waitFor({ state: 'detached' });
     await pagina.getByRole('article', { name: 'Eldritch Horror completo ITA' }).waitFor();
-    assert.equal(await pagina.getByRole('article', { name: 'Eldritch Horror gioco da tavolo' }).count(), 0);
-    assert.match(pagina.url(), /testo=completo/);
     await pagina.getByRole('button', { name: 'Togli i filtri' }).first().click();
     await pagina.getByLabel('Marketplace').selectOption('ebay');
+    // Stessa attesa: l'annuncio di eBay c'era già, quello di Vinted deve sparire.
+    await pagina.getByRole('article', { name: 'Eldritch Horror completo ITA' }).waitFor({ state: 'detached' });
     await pagina.getByRole('article', { name: 'Eldritch Horror gioco da tavolo' }).waitFor();
-    assert.equal(await pagina.getByRole('article', { name: 'Eldritch Horror completo ITA' }).count(), 0);
     await pagina.getByLabel('Marketplace').selectOption('');
     await pagina.getByLabel('Ordina').selectOption('-prezzo');
     await pagina.waitForFunction(() => [...document.querySelectorAll('.scheda-titolo')].map((x) => x.textContent).join('|') === 'Eldritch Horror gioco da tavolo|Eldritch Horror completo ITA|Eldritch Horror espansione');
@@ -138,7 +141,7 @@ describe('Più marketplace', () => {
     await pagina.getByText('Segnato come acquistato').waitFor();
     await pagina.getByRole('tab', { name: 'Acquistati' }).click();
     await pagina.getByRole('article', { name: 'Eldritch Horror completo ITA' }).getByText('Acquistato', { exact: true }).waitFor();
-    assert.equal(await pagina.getByRole('article').count(), 1);
+    await pagina.waitForFunction(() => document.querySelectorAll('article').length === 1);
     assert.deepEqual(await p.db.uno(`select r.tag, r.ignorato_il is null as rimesso, r.acquistato_il is not null as comprato from riscontri r join annunci a on a.id = r.annuncio_id where a.titolo = 'Eldritch Horror completo ITA'`), { tag: ['Da valutare'], rimesso: true, comprato: true });
   });
 
@@ -170,7 +173,7 @@ describe('Più marketplace', () => {
     await righe.first().waitFor();
     assert.deepEqual(await righe.locator('.mercato').allTextContents(), ['Vinted', 'eBay', 'Subito', 'Wallapop']);
     await pagina.locator('.market', { hasText: 'eBay' }).getByText('Attivo', { exact: true }).waitFor();
-    await pagina.locator('.market', { hasText: 'Subito' }).getByText('Non configurato', { exact: true }).waitFor();
+    await pagina.locator('.market', { hasText: 'Subito' }).getByText('Attivo', { exact: true }).waitFor();
     await pagina.locator('.market', { hasText: 'Wallapop' }).getByText('Solo link').waitFor();
     await foto(pagina, 'mercati-stati');
   });
@@ -205,7 +208,7 @@ describe('Più marketplace', () => {
   });
 });
 
-describe('eBay senza chiavi', () => {
+describe('eBay e Subito senza collegare niente', () => {
   let q: Palco;
   let schermo: Page;
   let sbagli: string[];
@@ -234,6 +237,25 @@ describe('eBay senza chiavi', () => {
     await foto(schermo, 'ebay-senza-chiavi');
   });
 
+  it('anche Subito: la ricerca legge la sua pagina dei risultati, senza email da inoltrare', async () => {
+    q.subito.annunci = [{ id: 668613347, titolo: 'Root gioco da tavolo', prezzo: 30, citta: 'Fidenza', sigla: 'PR' }];
+    await schermo.goto(`${q.url}/?nuova=1`);
+    const f = schermo.getByRole('dialog', { name: 'Nuova ricerca' });
+    await f.getByLabel('Cosa cerchi').fill('Root');
+    await f.getByRole('checkbox', { name: /^Subito/ }).check();
+    await f.locator('.scelta-mercato', { hasText: 'Subito' }).getByText('Guarda da solo negli orari scelti').waitFor();
+    await f.getByRole('button', { name: 'Mostra l\'anteprima' }).click();
+    await f.getByText('Root gioco da tavolo').waitFor({ timeout: 20_000 });
+    assert.ok(q.subito.pagine.length >= 1, 'la pagina dei risultati di Subito');
+    await f.getByRole('button', { name: 'Attiva la ricerca' }).click();
+    await f.waitFor({ state: 'detached' });
+    const scheda = schermo.getByRole('article', { name: 'Root gioco da tavolo' });
+    await scheda.locator('.mercato', { hasText: 'Subito' }).waitFor({ timeout: 20_000 });
+    await scheda.getByText(/Fidenza \(PR\)/).waitFor();
+    assert.equal(await scheda.getByRole('link', { name: 'Apri su Subito' }).getAttribute('href'), 'https://www.subito.it/hobby-collezionismo/root-gioco-da-tavolo-fidenza-668613347.htm');
+    await foto(schermo, 'subito-dal-sito');
+  });
+
   it('le chiavi di eBay sono facoltative e il marketplace è attivo', async () => {
     await schermo.goto(`${q.url}/impostazioni#gestione`);
     const blocco = schermo.locator('section', { has: schermo.getByRole('heading', { name: 'eBay' }) });
@@ -242,6 +264,8 @@ describe('eBay senza chiavi', () => {
     await schermo.goto(`${q.url}/impostazioni#marketplace`);
     const ebay = schermo.locator('.market', { hasText: 'eBay' });
     await ebay.getByText('Attivo', { exact: true }).waitFor();
+    await schermo.locator('.market', { hasText: 'Subito' }).getByText('Attivo', { exact: true }).waitFor();
+    await schermo.getByRole('heading', { name: 'Avvisi email di Subito' }).waitFor();
     assert.deepEqual(sbagli, []);
   });
 });

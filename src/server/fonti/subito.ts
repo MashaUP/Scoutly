@@ -1,4 +1,5 @@
-// Subito: Scoutly non apre mai il sito. Legge solo gli avvisi che Subito manda a una persona e che quella persona inoltra qui.
+// Subito, avvisi email: quelli che Subito manda a una persona e che quella persona inoltra qui. Facoltativi dalla 0.5.0,
+// quando Scoutly legge anche la pagina dei risultati (subito-pagine.ts); lo stesso annuncio ha lo stesso numero e resta uno solo.
 //
 // DEDOTTO, MAI VISTO SUL VERO: la forma di queste email. Si riconoscono solo i link agli annunci (www.subito.it/…-123456789.htm),
 // anche dentro un link di tracciamento; titolo e prezzo si cercano lì vicino. Se non si trova niente, l'email resta segnata

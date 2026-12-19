@@ -393,7 +393,7 @@ function gestione(ctx: Contesto, api: Hono<Variabili>): void {
     await scriviImpostazione(ctx, 'ebay_segreto', segreto, true);
     if (verifica) await scriviImpostazione(ctx, 'ebay_verifica', verifica, true);
     ctx.scordaServizi();
-    // Con chiavi nuove eBay riparte, se era fermo per l'accesso.
+    // Con chiavi nuove eBay riparte subito, se era fermo per l'accesso o perché le pagine del sito l'avevano rifiutato (403).
     if ((await statoFonte(ctx, 'ebay')).stato !== 'attiva') await riprendiFonte(ctx, 'ebay');
     return c.json({ ok: true });
   });

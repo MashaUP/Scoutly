@@ -103,7 +103,7 @@ function GuidaSubito({ s }: { s: DatiMarketplace['subito'] }) {
   const di = useMessaggi();
   const [visto, imposta] = useState(false);
   const conferma = s.posta.find((p) => p.tipo === 'conferma');
-  if (!s.indirizzo) return <p>Subito funziona con le email, quindi prima va configurata la posta di Scoutly, in «Gestione».</p>;
+  if (!s.indirizzo) return <p>Facoltativo. Per inoltrare gli avvisi email di Subito serve prima la posta di Scoutly, in «Gestione».</p>;
   return (
     <>
       <ol className="passaggi">
@@ -113,7 +113,7 @@ function GuidaSubito({ s }: { s: DatiMarketplace['subito'] }) {
         <li><strong>In Gmail crea un filtro</strong> per la posta che arriva da subito.it e scegli «Inoltra a» quell'indirizzo. <a href="https://mail.google.com/mail/u/0/#settings/fwdandpop" target="_blank" rel="noreferrer noopener">Apri l'inoltro di Gmail<ExternalLink size={14} aria-hidden="true" /></a></li>
         <li><strong>Gmail manda un codice di conferma.</strong> {conferma?.codice ? <>È arrivato: <code>{conferma.codice}</code></> : 'Appena arriva lo trovi qui.'}</li>
       </ol>
-      <p className="tenue">Scoutly non apre mai il sito di Subito: legge solo queste email.</p>
+      <p className="tenue">Facoltativo: Scoutly legge già da solo la pagina dei risultati di Subito. Le email inoltrate si aggiungono.</p>
       {s.posta.length > 0 && <ul className="posta">{s.posta.map((p) => <li key={p.quando}><span>{fa(p.quando)}</span><span>{p.tipo === 'annunci' ? quanti(p.quanti ?? 0, 'annuncio letto', 'annunci letti') : p.tipo === 'conferma' ? 'Codice di Gmail' : p.tipo === 'non_riconosciuta' ? 'Email di Subito che non so leggere: copia il report e segnalamelo' : 'Email che non riguarda Subito'}</span></li>)}</ul>}
     </>
   );
@@ -129,11 +129,11 @@ function Marketplace() {
         <dl className="come-funziona">
           <dt>Vinted</dt><dd>Scoutly apre la pagina pubblica dei risultati, con calma. Per cercare nella descrizione apre anche la pagina dell'annuncio, solo quando serve.</dd>
           <dt>eBay</dt><dd>Come per Vinted: Scoutly apre la pagina pubblica dei risultati, con calma, e la pagina dell'annuncio solo quando serve. Se chi gestisce Scoutly mette le chiavi dell'interfaccia ufficiale, usa quella. Gli annunci di eBay restano fuori da statistiche ed esportazioni.</dd>
-          <dt>Subito</dt><dd>Nessuna lettura del sito: Scoutly legge gli avvisi email delle ricerche salvate su Subito che gli inoltri.</dd>
+          <dt>Subito</dt><dd>Come per Vinted: Scoutly apre la pagina pubblica dei risultati, con calma, e rispetta il suo robots.txt. La descrizione arriva con i risultati; la pagina dell'annuncio si apre solo per i preferiti. Puoi anche inoltrargli gli avvisi email delle ricerche salvate su Subito.</dd>
           <dt>Wallapop</dt><dd>Le sue condizioni vietano i programmi che leggono il sito: Scoutly prepara il link della ricerca con i filtri e te lo ricorda nel riepilogo del giorno.</dd>
         </dl>
       </Blocco>
-      <Blocco titolo="Collegare Subito" id="subito"><GuidaSubito s={m.subito} /></Blocco>
+      <Blocco titolo="Avvisi email di Subito" sotto="Facoltativo." id="subito"><GuidaSubito s={m.subito} /></Blocco>
       <Blocco titolo="Ultimi sguardi"><Diario voci={m.diario} /></Blocco>
     </>
   );

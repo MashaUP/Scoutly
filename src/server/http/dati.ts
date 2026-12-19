@@ -183,14 +183,11 @@ export async function marketplace(ctx: Contesto, u: Utente): Promise<StatoMarket
     const f = await statoFonte(ctx, id);
     const c = connettore(id);
     const accesa = !u.fonti_spente.includes(id);
-    const posta = id === 'subito' ? await ctx.db.uno<{ quando: Date | null }>(`select max(ricevuta_il) as quando from posta where utente_id = $1 and tipo = 'annunci'`, [u.id]) : null;
     const inCorso = c ? (await ctx.db.uno<{ n: number }>(`select count(*)::int as n from letture where fonte = $1 and stato = 'in_corso'`, [id]))!.n > 0 : false;
     let statoMercato: StatoMercato;
-    let stato: string = f.stato;
+    const stato: string = f.stato;
     if (id === 'wallapop') statoMercato = 'solo_link';
     else if (!accesa) statoMercato = 'in_pausa';
-    else if (id === 'subito' && !servizi.gmail) { statoMercato = 'non_configurato'; stato = 'non_pronta'; }
-    else if (id === 'subito' && !posta?.quando) { statoMercato = f.errori_di_fila > 0 ? 'errore' : 'non_configurato'; stato = 'da_collegare'; }
     else if (f.dati.autenticazione) statoMercato = 'autenticazione';
     else if (f.stato === 'ferma' || f.stato === 'manuale') statoMercato = 'non_disponibile';
     else if (f.stato === 'spenta') statoMercato = 'in_pausa';
@@ -200,8 +197,8 @@ export async function marketplace(ctx: Contesto, u: Utente): Promise<StatoMarket
     const uso = c ? await usoOggi(ctx, id) : null;
     voci.push({
       id, nome: NOME_FONTE[id], accesso: id === 'ebay' ? (servizi.ebay ? 'api' : 'pagina') : ACCESSO[id], stato, statoMercato, motivo: id === 'subito' && f.errori_di_fila > 0 ? f.motivo : (f.stato === 'attiva' && !f.dati.autenticazione ? null : f.motivo), finoA: f.fino_a?.toISOString() ?? null,
-      accesa, ultima: (id === 'subito' ? posta?.quando : f.ultimo_successo)?.toISOString() ?? null,
-      nota: { vinted: 'Cerca da solo, negli orari scelti', ebay: servizi.ebay ? 'Cerca con l\'interfaccia ufficiale di eBay' : 'Cerca da solo, negli orari scelti', subito: 'Legge gli avvisi email che gli inoltri', wallapop: 'Prepara la ricerca: la apri tu su Wallapop' }[id],
+      accesa, ultima: f.ultimo_successo?.toISOString() ?? null,
+      nota: { vinted: 'Cerca da solo, negli orari scelti', ebay: servizi.ebay ? 'Cerca con l\'interfaccia ufficiale di eBay' : 'Cerca da solo, negli orari scelti', subito: 'Cerca da solo, negli orari scelti', wallapop: 'Prepara la ricerca: la apri tu su Wallapop' }[id],
       oggi: uso?.pagine ?? null, tetto: c?.pagineGiorno(ctx) ?? null,
       dettagliFermi: typeof f.dati.dettagli_fermi_fino === 'string' && Date.parse(f.dati.dettagli_fermi_fino) > ctx.ora().getTime() ? String(f.dati.dettagli_motivo ?? 'Pagine degli annunci sospese fino a domani') : null,
     });

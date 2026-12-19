@@ -6,7 +6,7 @@ import { ascolta, avanzaBozze } from './avvisi/bot.ts';
 import { consegna } from './avvisi/coda.ts';
 import { ErroreTelegram, telegram } from './avvisi/telegram.ts';
 import { mandaRiepiloghi } from './avvisi/riepilogo.ts';
-import { EBAY, VINTED } from './fonti/connettori.ts';
+import { EBAY, SUBITO, VINTED } from './fonti/connettori.ts';
 import { passo, recuperaInterrotte } from './motore/lettore.ts';
 import { controllaPostaConStato } from './motore/posta.ts';
 import { pulisci, pulisciEbay } from './motore/pulizia.ts';
@@ -22,6 +22,7 @@ export function avviaLavoro(ctx: Contesto): { ferma: () => Promise<void> } {
     // Un lettore per marketplace: se eBay si ferma, Vinted continua.
     { nome: 'lettore', ogniMs: 1000, fai: () => passo(ctx, VINTED) },
     { nome: 'lettore-ebay', ogniMs: 1000, fai: () => passo(ctx, EBAY) },
+    { nome: 'lettore-subito', ogniMs: 1000, fai: () => passo(ctx, SUBITO) },
     { nome: 'bozze', ogniMs: 2000, fai: () => avanzaBozze(ctx) },
     { nome: 'consegna', ogniMs: 2000, fai: (segnale) => consegna(ctx, segnale) },
     { nome: 'telegram', ogniMs: 500, fai: async (segnale) => {

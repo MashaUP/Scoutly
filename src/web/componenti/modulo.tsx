@@ -115,11 +115,10 @@ function SceltaMercato({ fonte, spec, cambia, stato, io, serveNome }: { fonte: F
               </>}
               {legge && <Intervallo valore={m.intervallo ?? null} comeLeAltre={io.intervallo} cambia={(n, definitivo) => { if (definitivo || !Number.isNaN(n)) metti({ intervallo: n === null || Number.isNaN(n) ? undefined : n }); }} />}
               <div className="riga-interruttore"><span>Avvisi per gli annunci di {NOME_FONTE[fonte]}</span><Interruttore nome={`Avvisi da ${NOME_FONTE[fonte]}`} acceso={m.notifiche !== false} cambia={(si) => metti({ notifiche: si ? undefined : false })} /></div>
-              {fonte === 'subito' && <p className="campo-aiuto">Su Subito crea la ricerca salvata con avvisi via email e inoltrali all'indirizzo che trovi in <Vai a="/impostazioni#subito" target="_blank">Impostazioni</Vai>. Località e distanza si scelgono lì.</p>}
               {fonte === 'wallapop' && <p className="campo-aiuto">Le condizioni di Wallapop vietano di leggere il sito con programmi: Scoutly non lo apre. Prepara il link con i filtri e te lo ricorda nel riepilogo del giorno.</p>}
             </div>
           )}
-          {link && (fonte === 'wallapop' || fonte === 'subito') && <a className="link-mercato" href={link} target="_blank" rel="noreferrer noopener"><Link2 size={15} aria-hidden="true" />{fonte === 'wallapop' ? 'Apri la ricerca su Wallapop' : 'Apri la ricerca su Subito'}</a>}
+          {link && fonte === 'wallapop' && <a className="link-mercato" href={link} target="_blank" rel="noreferrer noopener"><Link2 size={15} aria-hidden="true" />Apri la ricerca su Wallapop</a>}
         </div>
       )}
     </div>
@@ -259,7 +258,7 @@ export function Modulo({ io, partenza = {}, ricerca, chiudi }: { io: Io; partenz
               <div className="pillole" role="radiogroup" aria-label="Dove cercare le parole">
                 {AMBITI.map((a) => <button key={a} type="button" role="radio" aria-checked={spec.ambito === a} aria-pressed={spec.ambito === a} onClick={() => cambia({ ambito: a })}>{NOME_AMBITO[a]}</button>)}
               </div>
-              <p className="campo-aiuto">{spec.ambito === 'titolo' ? 'Come sempre: si guarda il titolo.' : 'Su Vinted per la descrizione serve aprire l\'annuncio: lo faccio solo quando il titolo non basta e c\'è tempo libero, al massimo qualche pagina per giro. Su eBay la cerca eBay stesso. Su Subito e Wallapop solo il titolo.'}</p>
+              <p className="campo-aiuto">{spec.ambito === 'titolo' ? 'Come sempre: si guarda il titolo.' : 'Su Vinted per la descrizione serve aprire l\'annuncio: lo faccio solo quando il titolo non basta e c\'è tempo libero, al massimo qualche pagina per giro. Su eBay la cerca eBay stesso. Su Subito arriva insieme ai risultati. Su Wallapop solo il titolo.'}</p>
             </fieldset>
             <div className="riga-interruttore"><span>Solo la frase esatta<small>Le parole del nome, in quest'ordine</small></span><Interruttore nome="Solo la frase esatta" acceso={spec.esatta} cambia={(esatta) => cambia({ esatta })} /></div>
             <div className="riga-interruttore"><span>Accetta errori di battitura<small>«Terrorsacpe» vale come «Terrorscape»</small></span><Interruttore nome="Accetta errori di battitura" acceso={spec.tolleranza} cambia={(tolleranza) => cambia({ tolleranza })} /></div>
@@ -309,7 +308,7 @@ export function Modulo({ io, partenza = {}, ricerca, chiudi }: { io: Io; partenz
             {spec.fonti.length ? <ul>{spec.fonti.map((f) => <li key={f}><MarchioMercato fonte={f} piccolo /><span>{regoleMercato(spec, f).join(', ')}</span></li>)}</ul> : <p className="tenue">Nessun marketplace scelto.</p>}
           </div>
           {leggibili.length || !completa ? <Anteprima stato={stato} spec={spec} rifai={anteprima} escludi={(p) => cambia({ escluse: elenco([...spec.escluse, p]) })} />
-            : <div className="anteprima anteprima-vuota"><p><strong>Qui non c'è un'anteprima.</strong></p><p>Scoutly non apre Subito né Wallapop: Subito arriva con le email che gli inoltri, Wallapop si guarda dal link.</p></div>}
+            : <div className="anteprima anteprima-vuota"><p><strong>Qui non c'è un'anteprima.</strong></p><p>Scoutly non apre Wallapop: le sue condizioni lo vietano. La ricerca si guarda dal link.</p></div>}
         </div>
       </div>
     </Finestra>

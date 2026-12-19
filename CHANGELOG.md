@@ -1,5 +1,21 @@
 # Novità
 
+## 0.5.0 (19 dicembre 2026)
+
+Funzione nuova, compatibile (MINOR). Nessuna migrazione nuova.
+
+- **Subito senza collegare niente.** Scoutly legge la pagina pubblica dei risultati di subito.it come fa con Vinted ed eBay: si presenta con il suo nome, senza cookie, almeno 20 secondi tra una pagina e l'altra (di serie 30), al massimo 1.000 al giorno, la prima pagina di ogni ricerca, dai più recenti. La descrizione arriva insieme ai risultati, quindi «nel titolo e nella descrizione» vale anche per Subito. La pagina dell'annuncio si apre solo per ricontrollare i preferiti, al massimo 150 al giorno: se Subito risponde 410, l'annuncio è «Rimosso». Su 403, 429 o una verifica si ferma fino al giorno dopo, e gli altri marketplace vanno avanti.
+- **robots.txt:** quello di Subito permette la pagina dei risultati e chiude le pagine successive. Scoutly lo legge una volta al giorno e lo rispetta. Il commento in testa al file vieta l'accesso automatico: rischio accettato come per Vinted.
+- **Avvisi email di Subito facoltativi.** Chi li inoltra può continuare: lo stesso annuncio arrivato dalla pagina e dall'email resta uno solo. Lo stato della casella di posta non ferma più Subito.
+- **eBay con le chiavi dopo un blocco delle pagine.** Salvare le chiavi in «Gestione › eBay» fa ripartire eBay subito con l'interfaccia ufficiale, anche se le pagine del sito l'avevano fermato fino al giorno dopo. Il codice lo faceva già; ora c'è un test.
+- **CSP:** le foto di Subito arrivano solo da `images.sbito.it`, l'unico indirizzo aggiunto.
+- **Valori di serie di Subito:** 30 secondi tra due letture, 1.000 letture al giorno, 150 pagine di annunci al giorno e 4 per giro (`SUBITO_*` in `.env.esempio`).
+- **Testi:** nella ricerca Subito mostra l'ultimo controllo come gli altri; la privacy dice che degli annunci si conservano anche descrizione e luogo (succedeva già per Vinted ed eBay).
+
+**Corretto: un test end-to-end falliva a volte su GitHub.** Sintomo: «ricerca globale: testo, marketplace, ordine; esportazione senza eBay» falliva su GitHub Actions (`1 !== 0`) e passava in locale. Causa: il test contava le schede subito dopo aver scritto nel filtro, prima che la lista si aggiornasse; sulla macchina di GitHub, più lenta, vedeva ancora la lista vecchia. Correzione: il test aspetta che l'indirizzo e la lista cambino. Riprodotto rallentando il processore di 25 volte: il test vecchio falliva 2 volte su 3, quello nuovo è passato 3 su 3. Scoutly funzionava: era sbagliato solo il test.
+
+**Non provato sul vero:** letture di Subito dal server di Railway (decide Subito); la pagina di verifica di Subito e il «venduto» nella pagina dell'annuncio (forme dedotte: Scoutly si basa sul 410 e sulla disponibilità nel JSON-LD).
+
 ## 0.4.0 (18 dicembre 2026)
 
 Funzione nuova, compatibile (MINOR). La 0.3.0 non è stata pubblicata: chi aggiorna dalla 0.2.0 trova le sue novità nella sezione sotto. Nessuna migrazione nuova.

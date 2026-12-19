@@ -7,7 +7,7 @@ import { aggiornaSpec, specPer, notificaPer, pulisciMercato } from '../../src/co
 import { negata, parole, tutteLeVolte } from '../../src/condiviso/testo.ts';
 import { SPEC_VUOTA, priorita, type Giudizio, type Spec } from '../../src/condiviso/tipi.ts';
 import { controllaSpec } from '../../src/server/motore/ricerche.ts';
-import { linkMercato, nomeDaLink } from '../../src/condiviso/richieste.ts';
+import { linkMercato, nomeDaLink, richiesteSubito } from '../../src/condiviso/richieste.ts';
 
 const spec = (c: Partial<Spec>): Spec => ({ ...SPEC_VUOTA, ...c });
 const g = (s: Partial<Spec>, titolo: string, descrizione?: string | null, prezzo: number | null = 3000): Giudizio =>
@@ -123,12 +123,13 @@ describe('regole per marketplace', () => {
     assert.equal(notificaPer(s, 'ebay'), false);
     assert.equal(notificaPer(s, 'vinted'), true);
   });
-  it('dove la descrizione non arriva si cerca nel titolo', () => {
+  it('dove la descrizione non arriva si cerca nel titolo; su Subito arriva con i risultati', () => {
     const x = spec({ nome: 'X', ambito: 'entrambi' });
-    assert.equal(specPer(x, 'subito').ambito, 'titolo');
     assert.equal(specPer(x, 'wallapop').ambito, 'titolo');
     assert.equal(specPer(x, 'vinted').ambito, 'entrambi');
-    assert.equal(pulisciMercato({ ambito: 'descrizione' }, 'subito').ambito, undefined);
+    assert.equal(specPer(x, 'subito').ambito, 'entrambi');
+    assert.equal(pulisciMercato({ ambito: 'descrizione' }, 'wallapop').ambito, undefined);
+    assert.equal(pulisciMercato({ ambito: 'descrizione' }, 'subito').ambito, 'descrizione');
   });
   it('pulisce i campi strani delle regole per marketplace', () => {
     assert.deepEqual(pulisciMercato({ prezzoA: -3, vendita: 'baratto', paese: 'italia', intervallo: 2, notifiche: true, x: 1 }, 'ebay'), {});
@@ -187,5 +188,16 @@ describe('link pronti per chi apre la ricerca da sé', () => {
     const s = spec({ nome: 'Eldritch Horror', prezzoDa: 1000, prezzoA: 4000, fonti: ['vinted', 'subito', 'wallapop'] });
     assert.equal(linkMercato(s, 'wallapop'), 'https://it.wallapop.com/search?keywords=Eldritch+Horror&min_sale_price=10&max_sale_price=40&order_by=newest');
     assert.equal(linkMercato(s, 'subito'), 'https://www.subito.it/annunci-italia/vendita/usato/?q=Eldritch+Horror');
+  });
+});
+
+describe('Subito: le richieste della pagina dei risultati', () => {
+  it('una per nome, i più recenti prima; solo nel titolo aggiunge qso=true', () => {
+    assert.deepEqual(richiesteSubito(spec({ nome: 'Eldritch Horror', altriNomi: ['Arkham Horror'], fonti: ['subito'] })).map((r) => r.indirizzo), [
+      'https://www.subito.it/annunci-italia/vendita/usato/?q=eldritch+horror&qso=true&order=datedesc',
+      'https://www.subito.it/annunci-italia/vendita/usato/?q=arkham+horror&qso=true&order=datedesc',
+    ]);
+    assert.deepEqual(richiesteSubito(spec({ nome: 'Root', fonti: ['subito'], ambito: 'entrambi' })).map((r) => r.indirizzo), ['https://www.subito.it/annunci-italia/vendita/usato/?q=root&order=datedesc']);
+    assert.deepEqual(richiesteSubito(spec({ nome: 'Root', fonti: ['vinted'] })), []);
   });
 });

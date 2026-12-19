@@ -72,15 +72,18 @@ export async function provaImap(ctx: Contesto, indirizzo: string, password: stri
   await c.logout().catch(() => c.close());
 }
 
-/** Legge la casella e tiene lo stato di Subito: un errore di connessione si vede tra i marketplace. */
+/**
+ * Legge la casella. Dalla 0.5.0 Subito si legge anche dal sito, con il suo stato e i suoi errori: quelli della casella
+ * stanno a parte, in `fonti.dati.posta_errore`, e non fermano né confondono la lettura del sito.
+ */
 export async function controllaPostaConStato(ctx: Contesto): Promise<number> {
   if (!(await ctx.servizi()).gmail) return 0;
   try {
     const n = await controllaPosta(ctx);
-    await ctx.db.q(`update fonti set errori_di_fila = 0, motivo = null, ultima_lettura = $1, ultimo_successo = $1 where id = 'subito' and (errori_di_fila > 0 or ultimo_successo is null or ultimo_successo < $1)`, [ctx.ora()]);
+    await ctx.db.q(`update fonti set dati = (dati - 'posta_errore') || jsonb_build_object('posta_ok_il', $1::text) where id = 'subito'`, [ctx.ora().toISOString()]);
     return n;
   } catch (e) {
-    await ctx.db.q(`update fonti set errori_di_fila = errori_di_fila + 1, motivo = $1, ultima_lettura = $2 where id = 'subito'`, ['La casella Gmail non risponde o non accetta l\'accesso.', ctx.ora()]);
+    await ctx.db.q(`update fonti set dati = dati || jsonb_build_object('posta_errore', $1::text, 'posta_errore_il', $2::text) where id = 'subito'`, ['La casella Gmail non risponde o non accetta l\'accesso.', ctx.ora().toISOString()]);
     throw e;
   }
 }

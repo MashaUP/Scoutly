@@ -19,7 +19,7 @@ import type { Gruppo, Ricerca, Trovato } from '../tipi.ts';
 export function situazione(r: Ricerca): string {
   if (r.stato === 'pausa') return 'In pausa';
   if (r.problema) return r.problema;
-  if (!richiesteDi(r.spec).length) return r.spec.fonti.includes('subito') ? 'Aspetta gli avvisi email di Subito' : 'Solo link: la guardi tu';
+  if (!richiesteDi(r.spec).length) return 'Solo link: la guardi tu';
   if (!r.ultimo) return 'Prima lettura tra poco';
   return `Ultimo controllo ${fa(r.ultimo)}${r.prossimo ? `, prossimo ${tra(r.prossimo)}` : ''}`;
 }
@@ -183,7 +183,7 @@ export function PaginaRicerca({ id, modifica, apri }: { id: string; modifica: (r
             <div key={f} className="mercato-ricerca">
               <MarchioMercato fonte={f} />
               <span>{regoleMercato(r.spec, f).join(', ')}</span>
-              <small className="tenue">{f === 'wallapop' ? 'Solo link' : f === 'subito' ? 'Dagli avvisi email' : quando ? `Controllato ${fa(quando)}` : 'Non ancora controllato'}</small>
+              <small className="tenue">{f === 'wallapop' ? 'Solo link' : quando ? `Controllato ${fa(quando)}` : 'Non ancora controllato'}</small>
               {link && <a href={link} target="_blank" rel="noreferrer noopener"><Link2 size={15} aria-hidden="true" />Apri su {NOME_FONTE[f]}</a>}
             </div>
           );

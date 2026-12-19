@@ -16,9 +16,10 @@ export const SITO_FONTE: Record<Fonte, RegExp> = {
  */
 export type Accesso = 'pagina' | 'api' | 'posta' | 'link';
 // eBay legge le pagine del sito; con le chiavi facoltative passa all'interfaccia ufficiale ('api', lo dice /api/marketplace).
-export const ACCESSO: Record<Fonte, Accesso> = { vinted: 'pagina', ebay: 'pagina', subito: 'posta', wallapop: 'link' };
+// Subito legge le pagine del sito dalla 0.5.0; gli avvisi email inoltrati restano come aggiunta facoltativa.
+export const ACCESSO: Record<Fonte, Accesso> = { vinted: 'pagina', ebay: 'pagina', subito: 'pagina', wallapop: 'link' };
 /** Dove la descrizione si può leggere. */
-export const CON_DESCRIZIONE: readonly Fonte[] = ['vinted', 'ebay'];
+export const CON_DESCRIZIONE: readonly Fonte[] = ['vinted', 'ebay', 'subito'];
 
 /** Le cinque condizioni di Vinted, con il numero che il sito usa negli indirizzi (misurati il 15/12/2026). */
 export const CONDIZIONI = [

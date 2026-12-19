@@ -69,8 +69,8 @@ export function Privacy() {
       <ul>
         <li>Di te: nome e indirizzo email dell'account Google con cui entri. La password di Google non passa mai da qui.</li>
         <li>Le tue ricerche, gli orari, i canali dove vuoi gli avvisi e gli annunci che hai salvato o segnato.</li>
-        <li>Degli annunci: titolo, prezzo, marca, taglia, condizione, foto e link. Niente su chi vende.</li>
-        <li>Se colleghi Subito: il numero di annunci letti in ogni email inoltrata. Il testo dell'email non si conserva nel database; l'email resta nella casella di Scoutly al massimo una settimana dopo la lettura.</li>
+        <li>Degli annunci: titolo, descrizione, prezzo, marca, taglia, condizione, luogo, foto e link. Niente su chi vende.</li>
+        <li>Se inoltri gli avvisi email di Subito: il numero di annunci letti in ogni email inoltrata. Il testo dell'email non si conserva nel database; l'email resta nella casella di Scoutly al massimo una settimana dopo la lettura.</li>
       </ul>
       <h2>Per quanto</h2>
       <ul>

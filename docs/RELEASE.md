@@ -37,7 +37,7 @@ Chiede dominio, la tua email e i due codici di Google. Alla fine **salva il file
 
 Se risponde che ha rifiutato, non insistere: il posto giusto è un computer di casa sempre acceso.
 
-**6. Telegram e posta.** Entra nella pagina con la tua email: in **Impostazioni > Gestione** ci sono i passi per il bot e per il Gmail dedicato. Se la macchina non può spedire email (per esempio Railway gratuito, che blocca SMTP), Scoutly prova prima la lettura: se funziona, Gmail si collega in **sola lettura** e serve solo per gli avvisi di Subito. Con le variabili del server si dichiara con `GMAIL_SOLO_LETTURA=si`.
+**6. Telegram e posta.** Entra nella pagina con la tua email: in **Impostazioni > Gestione** ci sono i passi per il bot e per il Gmail dedicato. Se la macchina non può spedire email (per esempio Railway gratuito, che blocca SMTP), Scoutly prova prima la lettura: se funziona, Gmail si collega in **sola lettura** e serve solo per gli avvisi di Subito inoltrati, che sono facoltativi. Con le variabili del server si dichiara con `GMAIL_SOLO_LETTURA=si`.
 
 **6b. eBay.** Senza fare niente, Scoutly legge le pagine pubbliche dei risultati di eBay, come per Vinted. Prima di attivare le ricerche, prova da quella macchina: `./deploy/prova-ebay.sh terrorscape max 60`, oppure `npm run prova:ebay -- terrorscape max 60`. Se dice che eBay rifiuta, non insistere: con le chiavi ufficiali, qui sotto, eBay si legge in modo permesso.
 
@@ -45,9 +45,11 @@ Se risponde che ha rifiutato, non insistere: il posto giusto è un computer di c
 1. In **Impostazioni > Gestione > eBay** premi «Genera» e «Salva solo il codice» (oppure metti il codice in `EBAY_TOKEN_VERIFICA`: 32-80 caratteri, lettere, numeri, `_` e `-`).
 2. Sul portale di eBay, accanto al keyset **Production**, apri «Alerts & Notifications» e scegli «Marketplace account deletion»: la tua email, l'indirizzo `https://DOMINIO/api/ebay/notifiche` e lo stesso codice. Al salvataggio eBay manda una prova e Scoutly risponde da solo; con «Send Test Notification» Scoutly risponde 204. eBay chiede questa iscrizione a tutte le applicazioni.
 3. Copia **App ID** e **Cert ID** di produzione e premi «Prova e salva le chiavi» (oppure `EBAY_CLIENT_ID` ed `EBAY_CLIENT_SECRET`).
-4. In **Impostazioni > Marketplace** eBay deve risultare «Attivo»; poi fai l'anteprima di una ricerca con eBay.
+4. In **Impostazioni > Marketplace** eBay deve risultare «Attivo»; poi fai l'anteprima di una ricerca con eBay. Se eBay era fermo perché le pagine del sito l'avevano rifiutato («Riprende domani…»), salvare le chiavi lo fa ripartire subito con l'interfaccia ufficiale.
 
 Con le chiavi il limite di eBay è 5.000 chiamate al giorno; Scoutly ne fa al massimo 1.000 (`EBAY_CHIAMATE_GIORNO`, fino a 5.000). Se eBay rifiuta le chiavi compare «Accesso da rifare» e si ferma solo eBay.
+
+**6c. Subito.** Senza fare niente, Scoutly legge la pagina pubblica dei risultati di Subito, come per Vinted, e rispetta il suo robots.txt. Prova con l'anteprima di una ricerca con Subito: gli annunci devono esistere su subito.it. Se Subito risulta fermo fino a domani, da quel server non si legge: non insistere. Gli avvisi email inoltrati (passo 6) restano facoltativi.
 
 **7. Aggiornamenti automatici.** Sulla macchina crea una chiave solo per GitHub:
 

@@ -15,13 +15,12 @@ import type { Dashboard as Dati, Io, Marketplace, Trovato } from '../tipi.ts';
 
 const STATI: Record<string, { nome: string; tono: string }> = {
   attiva: { nome: 'Attivo', tono: 'bene' }, pausa: { nome: 'In pausa', tono: 'cosi' }, ferma: { nome: 'Fermo', tono: 'male' }, manuale: { nome: 'Fermo', tono: 'male' }, spenta: { nome: 'Spento', tono: 'spento' },
-  da_collegare: { nome: 'Da collegare', tono: 'cosi' }, non_pronta: { nome: 'Non ancora pronto', tono: 'spento' },
 };
 
 export function statoDi(m: Marketplace): { nome: string; tono: string; testo: string } {
   const s = m.accesa ? STATI[m.stato] ?? STATI.spenta! : STATI.spenta!;
   const testo = !m.accesa ? 'Spento da te' : m.id === 'wallapop' ? m.nota
-    : m.stato === 'da_collegare' ? 'Inoltra gli avvisi email di Subito' : m.stato === 'non_pronta' ? 'Serve la posta di Scoutly' : m.finoA ? `Riprende ${tra(m.finoA)}` : m.motivo ?? (m.ultima ? `Ultimo controllo ${fa(m.ultima)}` : m.nota);
+    : m.finoA ? `Riprende ${tra(m.finoA)}` : m.motivo ?? (m.ultima ? `Ultimo controllo ${fa(m.ultima)}` : m.nota);
   return { ...s, testo };
 }
 

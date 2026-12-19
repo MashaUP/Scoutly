@@ -1,6 +1,6 @@
 # Scoutly
 
-Dici una volta cosa cerchi e quanto vuoi spendere. Scoutly guarda su Vinted ed eBay negli orari che scegli, legge gli avvisi email di Subito, ti prepara la ricerca su Wallapop e ti scrive quando esce l'annuncio giusto: su Telegram, via email o con una notifica del browser.
+Dici una volta cosa cerchi e quanto vuoi spendere. Scoutly guarda su Vinted, eBay e Subito negli orari che scegli, ti prepara la ricerca su Wallapop e ti scrive quando esce l'annuncio giusto: su Telegram, via email o con una notifica del browser.
 
 ![La dashboard, con annunci di prova](docs/img/dashboard.png)
 
@@ -25,7 +25,7 @@ Non compra, non scrive a chi vende, non conserva niente su chi vende.
 | --- | --- | --- | --- |
 | **Vinted** | Legge le pagine pubbliche dei risultati | Niente | Al massimo 1.000 letture al giorno; la descrizione si legge aprendo l'annuncio (150 al giorno) |
 | **eBay** | Legge le pagine pubbliche dei risultati, come Vinted; con le chiavi facoltative usa l'interfaccia ufficiale | Niente | Al massimo 1.000 letture al giorno; niente statistiche né esportazioni sugli annunci di eBay |
-| **Subito** | Avvisi email della ricerca salvata, inoltrati | Gmail collegato in Gestione | Quello che Subito mette nell'email |
+| **Subito** | Legge le pagine pubbliche dei risultati, come Vinted; gli avvisi email inoltrati sono facoltativi | Niente | Al massimo 1.000 letture al giorno; una pagina di risultati per ricerca (le altre le chiude il suo robots.txt) |
 | **Wallapop** | Solo link: prepara la ricerca, la apri tu | Niente | Scoutly non legge Wallapop |
 
 In **Impostazioni > Marketplace** vedi lo stato di ognuno e quando ha guardato l'ultima volta. Se uno si ferma, gli altri vanno avanti.
@@ -70,9 +70,9 @@ eBay funziona già senza niente. Le chiavi servono solo se preferisci l'interfac
 
 Sul server puoi anche usare le variabili `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` ed `EBAY_TOKEN_VERIFICA`. Dettagli in [docs/RELEASE.md](docs/RELEASE.md).
 
-## Collegare Subito
+## Avvisi email di Subito (facoltativi)
 
-In **Impostazioni > Marketplace** trovi il tuo indirizzo personale e quattro passi: salvi la ricerca su Subito, fai un filtro in Gmail che inoltra quegli avvisi, confermi il codice che compare nella pagina.
+Subito non ha bisogno di niente: Scoutly legge da solo la pagina dei risultati. Se vuoi, puoi anche inoltrargli gli avvisi delle ricerche salvate su Subito: in **Impostazioni > Marketplace** trovi il tuo indirizzo personale e quattro passi (salvi la ricerca su Subito, fai un filtro in Gmail che inoltra quegli avvisi, confermi il codice che compare nella pagina). Lo stesso annuncio arrivato due volte resta uno solo.
 
 La forma delle email di Subito non è ancora stata vista dal vero: se compare «Email di Subito che non so leggere», copia il report e segnalalo.
 
@@ -83,9 +83,9 @@ La forma delle email di Subito non è ancora stata vista dal vero: se compare «
 | «Vinted è in pausa, riprende domani» | Vinted ha rifiutato una lettura | Niente: Scoutly si ferma e riparte il mattino dopo. Dopo tre stop in sette giorni riparte solo a mano |
 | «Riparte solo a mano» | Tre stop in sette giorni | Apri Vinted dallo stesso collegamento. Se si vede, **Gestione > Riprendi adesso** |
 | «Non sta guardando» | Il lavoro in sottofondo è fermo | A casa: chiudi e riapri Scoutly. Sul server: `./deploy/scoutly.sh stato` |
-| eBay fermo fino a domani | eBay ha rifiutato le letture (403, 429 o verifica) | Niente: riprende da solo. Non insistere: se succede ogni giorno, da quel server eBay non si legge |
+| eBay o Subito fermo fino a domani | Ha rifiutato le letture (403, 429 o verifica) | Niente: riprende da solo. Non insistere: se succede ogni giorno, da quel server non si legge. Per eBay ci sono le chiavi ufficiali: salvate in **Gestione > eBay**, riparte subito |
 | eBay «Accesso da rifare» | Con le chiavi: eBay non le accetta | **Gestione > eBay**: controlla che siano di produzione, poi «Riprendi adesso» |
-| Gmail «solo lettura» | Il server non può spedire email (su Railway i piani gratuiti bloccano SMTP) | Subito funziona lo stesso; per gli avvisi usa Telegram o il browser |
+| Gmail «solo lettura» | Il server non può spedire email (su Railway i piani gratuiti bloccano SMTP) | Gli inoltri di Subito funzionano lo stesso; per gli avvisi usa Telegram o il browser |
 | «Qualcuno potrebbe essermi sfuggito» | Escono più annunci di quanti ne stanno in una pagina | Guarda più spesso o rendi la ricerca più precisa |
 | Su Brave le notifiche non partono | Brave tiene spento il servizio di Google per i messaggi push | Impostazioni di Brave, Privacy e sicurezza: accendilo e riprova |
 | Su iPhone non ci sono le notifiche | Servono dall'icona, non da Safari | Condividi > Aggiungi alla schermata Home, poi apri da lì |
