@@ -354,7 +354,8 @@ describe('gestione di ricerche e annunci', () => {
     const altro = await m.utente('Altro');
     await assert.rejects(azioneMultipla(m.ctx, altro, [a], 'elimina'), /Nessuna delle ricerche/);
     assert.equal(await azioneMultipla(m.ctx, u, [a, copia], 'elimina'), 2);
-    assert.equal((await m.db.uno<{ n: number }>('select count(*)::int as n from ricerche'))!.n, 0);
+    assert.equal((await m.db.uno<{ n: number }>('select count(*)::int as n from ricerche_vive'))!.n, 0);
+    assert.equal((await m.db.uno<{ n: number }>('select count(*)::int as n from ricerche where cestinata_il is not null'))!.n, 2, 'nel cestino, si possono riprendere');
   });
 
   it('ignorare, acquistato, etichette, ricerca globale ed esportazione senza eBay', async () => {
@@ -368,7 +369,7 @@ describe('gestione di ricerche e annunci', () => {
     await acquistato(m.ctx, u, await id('Wingspan base'), true);
     assert.deepEqual(await etichetta(m.ctx, u, await id('Wingspan Europa'), ['Da valutare', ' da valutare ', 'x'.repeat(40), 3]), ['Da valutare', 'da valutare', 'x'.repeat(30)]);
 
-    const utente = { id: u, email: '', nome: 'Andrea', ruolo: 'utente' as const, fuso: 'Europe/Rome', orari: [8], intervallo: 60, silenzio_da: null, silenzio_a: null, fonti_spente: [], indirizzo_subito: 'x', notifiche_ferme_fino: null, riepilogo_ora: null, avvisa_ribassi: true };
+    const utente = { id: u, email: '', nome: 'Andrea', ruolo: 'utente' as const, fuso: 'Europe/Rome', orari: [8], intervallo: 60, silenzio_da: null, silenzio_a: null, fonti_spente: [], indirizzo_subito: 'x', notifiche_ferme_fino: null, riepilogo_ora: null, avvisa_ribassi: true, lingua: null, tema: 'sistema' as const, aspetto: {}, avvio: {}, creato_il: m.orologio.ora(), sospeso_il: null, sospeso_motivo: null, cestinato_il: null, totp_attivo_il: null, avvisi_giro: 5, avvisi_ora: 30, cadenza: 'subito' as const, solo_occasioni: false, piano: 'free', piano_fino: null, sessione: null, verificata_il: null };
     const titoli = async (f: Parameters<typeof trovati>[2]): Promise<string[]> => (await trovati(m.ctx, utente, f)).voci.map((x) => x.titolo);
     assert.deepEqual(await titoli({ vista: 'tutti', ordine: 'prezzo', offset: 0 }), ['Wingspan Europa', 'Wingspan Oceania', 'Wingspan base'], 'l\'ignorato non c\'è');
     assert.deepEqual(await titoli({ vista: 'ignorati' }), ['Wingspan nido']);
@@ -438,11 +439,11 @@ describe('HTTP della 0.3.0', () => {
 
   it('pausa degli avvisi, riepilogo e ribassi dalle impostazioni', async () => {
     const fine = new Date(m.orologio.ora().getTime() + 2 * 3600_000).toISOString();
-    assert.equal((await chiama('PUT', '/api/io', { notificheFermeFino: fine, riepilogoOra: 21, avvisaRibassi: false })).stato, 200);
-    assert.deepEqual((await chiama('GET', '/api/io')).j.notifiche, { fermeFino: fine, riepilogoOra: 21, avvisaRibassi: false });
+    assert.equal((await chiama('PUT', '/api/io', { notificheFermeFino: fine, riepilogoOra: 21, avvisaRibassi: false, giro: 5, ora: 30, cadenza: 'subito', soloOccasioni: false, daLeggere: 0 })).stato, 200);
+    assert.deepEqual((await chiama('GET', '/api/io')).j.notifiche, { fermeFino: fine, riepilogoOra: 21, avvisaRibassi: false, giro: 5, ora: 30, cadenza: 'subito', soloOccasioni: false, daLeggere: 0 });
     assert.equal((await chiama('PUT', '/api/io', { notificheFermeFino: '2030-01-01T00:00:00Z' })).stato, 400, 'al massimo 30 giorni');
     assert.equal((await chiama('PUT', '/api/io', { notificheFermeFino: null, riepilogoOra: null })).stato, 200);
-    assert.deepEqual((await chiama('GET', '/api/io')).j.notifiche, { fermeFino: null, riepilogoOra: null, avvisaRibassi: false });
+    assert.deepEqual((await chiama('GET', '/api/io')).j.notifiche, { fermeFino: null, riepilogoOra: null, avvisaRibassi: false, giro: 5, ora: 30, cadenza: 'subito', soloOccasioni: false, daLeggere: 0 });
   });
 });
 
@@ -487,7 +488,7 @@ describe('eBay senza chiavi: le pagine del sito, come Vinted', () => {
     assert.deepEqual((await marketplace(m.ctx, utente)).filter((v) => v.id === 'ebay').map((v) => [v.accesso, v.statoMercato, v.nota]), [['pagina', 'attivo', 'Cerca da solo, negli orari scelti']]);
   });
 
-  it('403 o una verifica fermano solo eBay fino al giorno dopo; Vinted continua', async () => {
+  it('403 o una verifica fermano solo eBay per mezza giornata; Vinted continua', async () => {
     const u = await m.utente();
     m.vinted.annunci = [{ id: 1, titolo: 'HeroQuest base', prezzo: 50 }];
     m.ebay.oggetti = [{ id: 'v1|1|0', titolo: 'HeroQuest base', prezzo: 50 }];
@@ -497,12 +498,12 @@ describe('eBay senza chiavi: le pagine del sito, come Vinted', () => {
     const e = (await m.db.uno<{ stato: string; motivo: string; fino_a: Date | null }>(`select stato, motivo, fino_a from fonti where id = 'ebay'`))!;
     assert.equal(e.stato, 'ferma');
     assert.match(e.motivo, /eBay ha rifiutato la lettura \(403\)/);
-    assert.ok(e.fino_a && e.fino_a.getTime() > m.orologio.t + 12 * 3600_000, 'fino al mattino dopo');
+    assert.ok(e.fino_a && e.fino_a.getTime() > m.orologio.t + 11 * 3600_000 && e.fino_a.getTime() < m.orologio.t + 13 * 3600_000, 'circa dodici ore');
     assert.equal((await m.db.uno<{ n: number }>(`select count(*)::int as n from stop_fonti where fonte = 'ebay'`))!.n, 1);
     assert.equal(await m.leggi(), 1, 'Vinted continua');
     assert.deepEqual((await riscontri(m)).map((x) => x.fonte), ['vinted']);
 
-    await m.db.q(`update fonti set stato = 'attiva', motivo = null, fino_a = null, dati = '{}' where id = 'ebay'`);
+    await m.db.q(`update fonti set stato = 'attiva', motivo = null, fino_a = null, circuito = 'chiuso', dati = '{}' where id = 'ebay'`);
     m.ebay.sito = 'sfida';
     m.orologio.vai('2026-12-15T07:00:30Z');
     await m.leggiEbay();
@@ -709,7 +710,8 @@ describe('Gmail in sola lettura', () => {
       assert.equal(await avvisi(m), 1);
       await consegna(m.ctx);
       const [a] = await m.db.q<{ stato: string; tentativi: number; errore: string }>('select stato, tentativi, errore from avvisi');
-      assert.deepEqual([a!.stato, a!.tentativi], ['fallito', 0]);
+      // Non è un avviso perso: l'annuncio è in Alert, e la pagina dei canali dice già che da qui le email non partono.
+      assert.deepEqual([a!.stato, a!.tentativi], ['annullato', 0]);
       assert.match(a!.errore, /invio di email è chiuso/);
       assert.equal((await m.db.uno<{ stato: string }>('select stato from canali'))!.stato, 'attivo', 'la casella di chi riceve non c\'entra');
       assert.equal(m.posta.messaggi.length, 0);

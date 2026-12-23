@@ -2,15 +2,15 @@
 // Si legge e basta: Scoutly non scrive nei gruppi e non apre le chat private. Dei messaggi resta solo quello che
 // corrisponde a una ricerca (titolo, testo, link); gli altri si guardano e si dimenticano.
 
-import { giudicaPer } from '../../condiviso/confronto.ts';
-import { aggiornaSpec, notificaPer } from '../../condiviso/spec.ts';
-import type { AnnuncioLetto, Spec } from '../../condiviso/tipi.ts';
+import { aggiornaSpec } from '../../condiviso/spec.ts';
+import type { Spec } from '../../condiviso/tipi.ts';
 import { annota, type Contesto } from '../contesto.ts';
-import type { Db } from '../db.ts';
 import { ErroreTelegramGruppi, type ChatTelegram, type ClientTelegram } from '../fonti/telegram-client.ts';
 import { annunciDaMessaggio, type TipoChat } from '../fonti/telegram-messaggi.ts';
 import { annotaModifica, ErroreRichiesta } from './ricerche.ts';
-import { registraGiudizi, salvaAnnunci } from './valuta.ts';
+import { statoFonte } from './fonti.ts';
+import { notificaPersona } from './notifiche.ts';
+import { iscritteDi, registraArrivi } from './valuta.ts';
 
 const ATTESA_MS = 10 * 60_000;
 const CODICI_ORA = 5;
@@ -46,7 +46,7 @@ function perLaPersona(e: unknown): never {
 
 async function client(ctx: Contesto): Promise<ClientTelegram> {
   const c = await ctx.gruppiTelegram();
-  if (!c) throw new ErroreRichiesta('Chi gestisce Scoutly non ha ancora registrato l\'app Telegram (Impostazioni › Gestione).', 409);
+  if (!c) throw new ErroreRichiesta('Chi gestisce Scoutly non ha ancora registrato l\'app Telegram (Gestione › Collegamenti).', 409);
   return c;
 }
 
@@ -147,7 +147,7 @@ async function sessioneDi(ctx: Contesto, utenteId: string): Promise<string> {
 
 /** Una sessione che Telegram non accetta più: il conto va rifatto, i gruppi restano. */
 async function sessioneChiusa(ctx: Contesto, utenteId: string, e: unknown): Promise<void> {
-  if (e instanceof ErroreTelegramGruppi && e.tipo === 'sessione') await ctx.db.q(`update telegram_account set stato = 'da_rifare', motivo = $2 where utente_id = $1`, [utenteId, e.message]);
+  if (e instanceof ErroreTelegramGruppi && e.tipo === 'sessione') await daRifare(ctx, utenteId, e.message);
 }
 
 /** Tutti i gruppi e i canali dell'account, con quelli già scelti in cima. */
@@ -215,15 +215,23 @@ export async function scollega(ctx: Contesto, utenteId: string): Promise<void> {
   await ctx.db.q('delete from telegram_account where utente_id = $1', [utenteId]);
 }
 
+/** L'accesso è finito: la persona lo sa dal centro notifiche, e i gruppi scelti restano per quando rientra. */
+async function daRifare(ctx: Contesto, utenteId: string, motivo: string): Promise<void> {
+  await ctx.db.q(`update telegram_account set stato = 'da_rifare', motivo = $2 where utente_id = $1`, [utenteId, motivo]);
+  await notificaPersona(ctx, ctx.db, utenteId, { tipo: 'collegamento', chiave: `telegram-gruppi:${ctx.ora().toISOString().slice(0, 13)}`, testo: 'L\'accesso ai gruppi Telegram è finito: entra di nuovo. I gruppi scelti restano.', url: '/impostazioni#telegram' });
+}
+
 // ── Il giro di lettura ───────────────────────────────────────────────────────────────────────────────────────
 
-type Conto = { utente_id: string; sessione: string; fuso: string; silenzio_da: number | null; silenzio_a: number | null; fonti_spente: string[]; notifiche_ferme_fino: Date | null; avvisa_ribassi: boolean };
+type Conto = { utente_id: string; sessione: string; fonti_spente: string[] };
 type RigaChat = { chat_id: string; tipo: TipoChat; hash: string | null; titolo: string; username: string | null; ultimo: string | null };
 
 /** Legge i gruppi degli account il cui turno è arrivato. Uno alla volta: ognuno ha la sua connessione e la chiude. */
 export async function leggiGruppi(ctx: Contesto): Promise<number> {
-  const conti = await ctx.db.q<Conto>(`select a.utente_id, a.sessione, u.fuso, u.silenzio_da, u.silenzio_a, u.fonti_spente, u.notifiche_ferme_fino, u.avvisa_ribassi
-    from telegram_account a join utenti u on u.id = a.utente_id where a.stato = 'attivo' and a.prossimo_il <= $1 order by a.prossimo_il limit 10`, [ctx.ora()]);
+  // L'interruttore di chi gestisce vale anche qui.
+  if ((await statoFonte(ctx, 'telegram')).stato !== 'attiva') return 0;
+  const conti = await ctx.db.q<Conto>(`select a.utente_id, a.sessione, u.fonti_spente
+    from telegram_account a join utenti u on u.id = a.utente_id where a.stato = 'attivo' and u.attivo and a.prossimo_il <= $1 order by a.prossimo_il limit 10`, [ctx.ora()]);
   if (!conti.length) return 0;
   // La libreria di Telegram si carica qui solo se c'è qualcuno da leggere: un server senza gruppi collegati non la paga.
   const c = await ctx.gruppiTelegram();
@@ -245,11 +253,10 @@ async function leggiConto(ctx: Contesto, c: ClientTelegram, a: Conto): Promise<v
   if (a.fonti_spente.includes('telegram')) { await prossimo(); return; }
   const chat = await ctx.db.q<RigaChat>('select chat_id, tipo, hash, titolo, username, ultimo::text as ultimo from telegram_chat where utente_id = $1', [a.utente_id]);
   if (!chat.length) { await prossimo(); return; }
-  const ricerche = (await ctx.db.q<{ id: string; spec: unknown; notifiche: boolean }>(`select id, spec, notifiche from ricerche where utente_id = $1 and stato = 'attiva'`, [a.utente_id]))
-    .map((r) => ({ ...r, spec: aggiornaSpec(r.spec) })).filter((r) => r.spec.fonti.includes('telegram'));
+  const ricerche = await iscritteDi(ctx.db, a.utente_id, 'telegram');
   let sessione: string;
   try { sessione = ctx.cassaforte.apri(a.sessione); } catch {
-    await ctx.db.q(`update telegram_account set stato = 'da_rifare', motivo = $2 where utente_id = $1`, [a.utente_id, 'La sessione salvata non si apre più (è cambiata la chiave del server?): collega di nuovo Telegram.']);
+    await daRifare(ctx, a.utente_id, 'La sessione salvata non si apre più (è cambiata la chiave del server?): collega di nuovo Telegram.');
     return;
   }
   const comeChat = (x: RigaChat): ChatTelegram => ({ id: x.chat_id, tipo: x.tipo, hash: x.hash, titolo: x.titolo, username: x.username });
@@ -258,7 +265,7 @@ async function leggiConto(ctx: Contesto, c: ClientTelegram, a: Conto): Promise<v
   let risultati;
   try { risultati = await c.leggi(sessione, letture, MESSAGGI_GIRO); } catch (e) {
     const t = e instanceof ErroreTelegramGruppi ? e : new ErroreTelegramGruppi('altro', 'Telegram ha risposto in modo inatteso.');
-    if (t.tipo === 'sessione') await ctx.db.q(`update telegram_account set stato = 'da_rifare', motivo = $2 where utente_id = $1`, [a.utente_id, t.message]);
+    if (t.tipo === 'sessione') await daRifare(ctx, a.utente_id, t.message);
     else {
       await ctx.db.q('update telegram_account set motivo = $2 where utente_id = $1', [a.utente_id, t.message]);
       await prossimo(t.tipo === 'attesa' && t.secondi ? Math.max(ogni, t.secondi * 1000) : 2 * ogni);
@@ -275,25 +282,10 @@ async function leggiConto(ctx: Contesto, c: ClientTelegram, a: Conto): Promise<v
     if (!x) continue;
     const annunci = r.messaggi.flatMap((m) => annunciDaMessaggio(m, comeChat(x)));
     await ctx.db.tx(async (t) => {
-      if (annunci.length && ricerche.length) await registraTelegram(ctx, t, a, ricerche, annunci);
+      if (annunci.length && ricerche.length) await registraArrivi(ctx, t, a.utente_id, 'telegram', annunci, true);
       await t.q('update telegram_chat set ultimo = greatest(coalesce(ultimo, 0), $3), errore = null where utente_id = $1 and chat_id = $2', [a.utente_id, r.id, r.ultimo]);
     });
   }
   await ctx.db.q('update telegram_account set letto_il = $2, prossimo_il = $3, motivo = null where utente_id = $1', [a.utente_id, ora, new Date(ora.getTime() + ogni)]);
   await ctx.db.q(`update fonti set ultima_lettura = $1, ultimo_successo = $1 where id = 'telegram'`, [ora]);
-}
-
-/** Come per gli avvisi email di Subito: si salva solo quello che riguarda almeno una ricerca, con il testo per i confronti. */
-async function registraTelegram(ctx: Contesto, t: Db, u: Conto, ricerche: { id: string; spec: Spec; notifiche: boolean }[], annunci: AnnuncioLetto[]): Promise<void> {
-  const giudizi = ricerche.map((r) => ({ r, g: annunci.map((a) => ({ a, g: giudicaPer(r.spec, 'telegram', a) })).filter((x) => x.g.corrispondenza !== 'estranea') }));
-  const utili = new Map(giudizi.flatMap((x) => x.g.map((y) => [y.a.id, y.a] as const)));
-  if (!utili.size) return;
-  const righe = await salvaAnnunci(t, 'telegram', [...utili.values()], ctx.ora());
-  await t.q(`update annunci a set descrizione = x.d, descrizione_letta_il = $2 from jsonb_to_recordset($1::jsonb) as x(id text, d text) where a.fonte = 'telegram' and a.id_esterno = x.id`,
-    [JSON.stringify([...utili.values()].map((a) => ({ id: a.id, d: a.descrizione ?? '' }))), ctx.ora()]);
-  for (const { r, g } of giudizi) {
-    if (!g.length) continue;
-    const i = { ricerca_id: r.id, utente_id: u.utente_id, fuso: u.fuso, silenzio_da: u.silenzio_da, silenzio_a: u.silenzio_a, avvisa: r.notifiche && notificaPer(r.spec, 'telegram'), ferme_fino: u.notifiche_ferme_fino, avvisa_ribassi: u.avvisa_ribassi, fonte: 'telegram' as const, urgenza: r.spec.urgenza };
-    await registraGiudizi(ctx, t, i, g.map((x) => ({ riga: righe.get(x.a.id)!, g: x.g, testo: x.a })), false);
-  }
 }

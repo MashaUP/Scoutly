@@ -1,5 +1,55 @@
 # Novità
 
+## 0.7.0 (23 dicembre 2026)
+
+Funzioni nuove, compatibili (MINOR). Migrazione 005: aggiunge tabelle, colonne e indici, non toglie e non riscrive niente. Ricerche, canali, chiavi, preferiti, impostazioni e accessi restano: due test partono da un database della 0.5.0 e della 0.6.0 e confrontano riga per riga, e chi era dentro resta dentro. **Tornare alla 0.6.0 si può:** le sue 114 prove d'integrazione passano sul database della 0.7.0 (`docs/RELEASE.md`). Nessuna dipendenza nuova.
+
+**Cercare**
+- Una frase, un link, una lista di desideri, un modello o una foto (con le chiavi di eBay) riempiono il modulo. `AND`, `OR`, `NOT`, nomi equivalenti, marche e tipi da escludere, prezzo flessibile, distanza da un comune.
+- L'anteprima è una prova a vuoto con i numeri veri, e dice se la ricerca è troppo generica o troppo stretta, con i consigli da applicare.
+- Ricerche preferite, con priorità, archivio e cestino; in comune con altre persone o condivise con un link.
+
+**Annunci**
+- Watchlist, anche da un link senza ricerca. Storia di prezzi, titolo, descrizione, foto e disponibilità; avviso se scende di prezzo o non c'è più.
+- Note, stati, archivio, confronto fino a quattro annunci, voto di convenienza sui prezzi trovati (mai eBay), lo stesso oggetto su altri marketplace.
+- Azioni su più annunci insieme: confronta, salva, cambia lo stato, archivia, scarta, togli (con conferma), esporta. Esportazione anche in JSON.
+
+**Avvisi**
+- Subito, ogni ora, ogni tre ore o una volta al giorno; solo prezzi bassi, se vuoi. Con tanti annunci insieme parte un messaggio solo, e c'è un limite all'ora.
+- Centro notifiche dentro Scoutly. Email via web (Gmail, Resend, Brevo) dove l'SMTP è chiuso. WhatsApp con l'interfaccia ufficiale di Meta, spento finché chi gestisce non lo accende.
+- Prima di mandare un avviso in ritardo si ricontrolla l'annuncio: se è venduto non parte.
+
+**Interfaccia**
+- Italiano, inglese, francese e tedesco, anche negli avvisi, nelle guide e nelle esportazioni. Tema chiaro, scuro o come il dispositivo. Riquadri della dashboard a scelta.
+- Avvio guidato, 18 guide, diagnostica del conto, segnalazioni con codice e risposta, pagina delle novità.
+- Pagine nuove per errori, sessione scaduta, senza rete, manutenzione.
+
+**Per chi gestisce** (`/gestione`, anche `/admin`)
+- Panoramica, segnalazioni, marketplace, persone, funzioni e manutenzione programmata, comunicazioni, collegamenti, copie, consumi, registri, conservazione. Tre ruoli, verifica in due passaggi, registro di ogni azione. Non mostra mai cosa cerca una persona.
+- `INITIAL_ADMIN_EMAIL`, oltre a `SCOUTLY_GESTORI`, indica il primo gestore.
+- Copie di sicurezza cifrate, automatiche, fatte anche prima di ogni aggiornamento del database e provate una volta alla settimana ripristinandole altrove. Finché non scegli un posto (cartella o deposito S3) restano spente, e il pannello dice come accenderle.
+- Avvisi su Discord dalle GitHub Actions per release, versioni, deployment ed errori (`DISCORD_WEBHOOK_URL`).
+
+**Sotto**
+- Ogni marketplace ha un circuito: rifiutata una lettura si ferma 12 ore, poi riprova con una sola; se fallisce aspetta il doppio, fino a una settimana. Prima, al terzo rifiuto in sette giorni, ripartiva solo a mano.
+- Un processo solo legge e avvisa, anche quando un deploy ne tiene accesi due.
+- `/health` e `/ready`. Se il database è in ritardo all'avvio, o cade, Scoutly aspetta, avvisa chi gestisce su Telegram e riprende da solo.
+- `npm run lingue`, `npm run ripristina`, `npm run carico`.
+
+**Corretto: «41 avvisi non sono partiti».** Sintomo: la dashboard mostrava decine di avvisi falliti a chi entrava con Google, e la X non li toglieva. Causa: a ogni persona nuova si attivava l'avviso via email, ma quel server (Railway) non può spedire via SMTP: ogni annuncio diventava un avviso fallito. In più la chiusura del riquadro non si salvava. Correzione: se il server non può spedire non si accumula niente e la persona lo sa una volta; i vecchi avvisi di questo tipo si archiviano con l'aggiornamento (gli annunci sono sempre rimasti in Alert); la X resta, e il riquadro torna solo per un avviso fallito dopo. Riprodotto sulla 0.6.0.
+
+**Corretto: «Scheda video con scatola» scartata come scatola vuota.** Causa: il confronto riduce le parole alla radice, e «video» diventava «vide», che in francese vuol dire vuoto. Ora le parole di «vuoto» si confrontano intere. Riprodotto sulla 0.6.0.
+
+**Corretto: con Docker molte variabili non arrivavano a Scoutly.** Sintomo: chiavi di eBay, app Telegram, ritmi di eBay e Subito e `GMAIL_SOLO_LETTURA` scritti in `.env` non avevano effetto. Causa: `deploy/compose.yml` non le passava ai contenitori. Ora le passa tutte e `npm run check` si ferma se ne manca una. Railway non era toccato.
+
+**Corretto: pagine lente con tante persone.** Il calcolo del ritmo rileggeva tutte le ricerche a ogni apertura della dashboard: 1,2 secondi con 10.000 persone finte, ora 0,07. Aggiunti gli indici mancanti.
+
+**Sicurezza:** una lettera con l'HTML annidato apposta, mandata alla casella di Scoutly, poteva rallentarne la lettura (`domutils`, dipendenza di `mailparser`, segnalata da `npm audit`). Ora quella parte della libreria non si usa, e una lettera che non si apre non ferma le altre.
+
+**Cambiato:** «Gestione» ora è una voce del menu con le sue sezioni; i collegamenti sono in «Gestione › Collegamenti». «Preferiti» si chiama «Watchlist». Una ricerca eliminata va nel cestino per 30 giorni.
+
+**Non provato sul vero:** Gmail via web, Resend, Brevo, WhatsApp, deposito S3, ricerca da una foto, assistente esterno, workflow di Discord (forme dalle documentazioni ufficiali, provate con servizi finti); traduzioni non riviste da madrelingua; testi legali non rivisti da un professionista. Restano aperti quelli della 0.6.0: gruppi Telegram con un account vero, urgenti su telefoni veri.
+
 ## 0.6.0 (19 dicembre 2026)
 
 Funzioni nuove, compatibili (MINOR). Migrazione 004: aggiunge colonne con valori di serie e tabelle nuove, non cambia i dati che ci sono. Chiavi, codici, canali, posta, ricerche e preferiti restano: c'è un test che parte da un database della 0.5.0 e li confronta riga per riga. Su Railway non va toccato niente: stesso database, stessa `SCOUTLY_CHIAVE`.

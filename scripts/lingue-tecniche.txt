@@ -1,0 +1,99 @@
+# Frasi che somigliano a testo ma restano tecniche (registro, protocolli): non si traducono.
+Bearer {0}
+consent select_account
+User-agent: *
+Lax
+Scoutly
+Scoutly <{0}>
+senza registro
+ok (un altro processo)
+in avvio
+Fatto
+avvisi falliti: {0}
+Giro di accesso mancante o scaduto
+Giro di accesso illeggibile
+Risposta di Google non corrispondente
+Google non ha confermato l'accesso ({0})
+nessuna risposta
+Identità illeggibile
+Identità non valida
+Email di Google non verificata
+Permesso di spedire: giro mancante o scaduto
+Permesso di spedire: giro illeggibile
+Permesso di spedire: risposta di Google non corrispondente
+Permesso di spedire: Google ha risposto {0}
+Permesso di spedire: manca il permesso che dura, o l'indirizzo
+Nome di tabella inatteso: {0}
+Nome di migrazione inatteso.
+Manca challenge_code.
+link {0}, annunci {1}, siti {2}, byte {3}
+Telegram: {0}
+# Nomi propri e parole che finiscono nelle ricerche: valgono così come sono.
+Vinted
+Subito
+Wallapop
+Telegram
+WhatsApp
+Brave
+Edge
+Opera
+Firefox
+Chrome
+Safari
+Browser
+Android
+Windows
+Mac
+Linux
+Free
+Pro
+Premium
+Smartphone
+Wingspan
+Nintendo Switch OLED
+PlayStation 5
+Steam Deck
+iPhone 14
+Samsung Galaxy S24
+Pixel 8
+Nike Dunk Low
+New Balance 550
+Carhartt giacca
+Charizard 151
+Magic Black Lotus
+Gundam Master Grade
+Terraforming Mars
+Le Case della Follia
+MacBook Air M2
+RTX 4070
+Monitor 27 144Hz
+Sony A7 III
+Fujifilm X100V
+Canon 50mm 1.8
+Sony WH-1000XM5
+Dyson V11
+Kindle Paperwhite
+print and play
+solo scatola
+non funzionante
+per ricambi
+display rotto
+solo bustine
+solo regolamento
+non si accende
+# Nomi di prodotti, tasti e sigle nell'interfaccia.
+eBay
+Discord
+Resend
+Brevo
+TXT
+JSON
+km
+Ctrl K
+Phone number ID
+App secret
+Notification
+PushManager
+Scoutly {0}
+Scoutly {0} ({1}), {2}
+Il database non ha risposto in tempo

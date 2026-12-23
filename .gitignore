@@ -1,7 +1,9 @@
-node_modules/
-sito/
-dist/
-dati/
+# La barra davanti conta: senza, «dati/» farebbe sparire anche una cartella dentro src.
+/node_modules/
+/sito/
+/dist/
+/dati/
+/copie/
 .env
 *.log
 .DS_Store

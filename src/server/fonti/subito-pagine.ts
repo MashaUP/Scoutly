@@ -6,9 +6,10 @@
 import { SITO_FONTE, type AnnuncioLetto, type Disponibilita } from '../../condiviso/tipi.ts';
 import { ErroreFonte } from './errori.ts';
 import { scarica, type Lettore } from './vinted.ts';
+import { nomeEFoto } from './jsonld.ts';
 
 export type PaginaSubito = { annunci: AnnuncioLetto[]; totale: number | null; note: string[] };
-export type DettaglioSubito = { descrizione: string | null; disponibilita: Disponibilita; prezzo: number | null; valuta: string | null };
+export type DettaglioSubito = { descrizione: string | null; disponibilita: Disponibilita; prezzo: number | null; valuta: string | null; titolo?: string | null; foto?: string | null };
 
 type Valori = { values?: { key?: unknown; value?: unknown }[] };
 type VoceSubito = {
@@ -119,12 +120,12 @@ export async function leggiAnnuncioSubito(url: string, l: Lettore): Promise<Dett
   controllaBloccoSubito(r.stato, r.intestazioni, r.testo);
   for (const m of r.testo.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/g)) {
     try {
-      const j = JSON.parse(m[1]!) as { '@type'?: unknown; offers?: { availability?: unknown; price?: unknown; priceCurrency?: unknown } };
+      const j = JSON.parse(m[1]!) as { '@type'?: unknown; name?: unknown; image?: unknown; offers?: { availability?: unknown; price?: unknown; priceCurrency?: unknown } };
       if (j['@type'] !== 'Product') continue;
       const disp = typeof j.offers?.availability === 'string' && /OutOfStock|SoldOut|Discontinued/i.test(j.offers.availability) ? 'chiuso' : 'disponibile';
       // Nel JSON-LD il prezzo è un numero all'inglese («30» o «30.5»), non la cifra della pagina.
       const euro = Number(j.offers?.price);
-      return { descrizione: null, disponibilita: disp, prezzo: Number.isFinite(euro) && euro >= 0 ? Math.round(euro * 100) : null, valuta: typeof j.offers?.priceCurrency === 'string' ? j.offers.priceCurrency : null };
+      return { descrizione: null, disponibilita: disp, prezzo: Number.isFinite(euro) && euro >= 0 ? Math.round(euro * 100) : null, valuta: typeof j.offers?.priceCurrency === 'string' ? j.offers.priceCurrency : null, ...nomeEFoto(j) };
     } catch { /* un blocco rotto non ferma gli altri */ }
   }
   if (sembraVerifica(r.testo)) throw new ErroreFonte('blocco', 'Subito chiede una verifica contro i programmi automatici.', { verifica: true });

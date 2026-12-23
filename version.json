@@ -1,13 +1,16 @@
 {
-  "version": "0.6.0",
-  "date": "2026-12-19",
+  "version": "0.7.0",
+  "date": "2026-12-23",
   "notes": [
-    "Gruppi Telegram: colleghi il tuo account, scegli i gruppi e i canali dove si vende quello che cerchi, e Scoutly li legge ogni 2 minuti con le tue ricerche. Non scrive e tiene solo i messaggi che servono.",
-    "Avvisi urgenti: per ogni ricerca scegli quando (ogni annuncio, certe parole, sotto un prezzo, a prezzo basso) e quante volte ripeterli. Passano silenzio e pausa e smettono appena li vedi.",
-    "Urgenti ben visibili: 🚨 in cima al messaggio, fissato in Telegram con il pulsante «Visto», email subito, notifica che resta sullo schermo, fascia e scheda «Urgenti» nella pagina.",
-    "Ricerche in ordine: con «Riordina» le sposti più su o più giù, anche dalla tastiera; le nuove vanno in cima.",
-    "eBay: il codice di verifica salvato resta visibile e si può cambiare. Subito: la conferma di Gmail arriva come link e la pagina la mostra.",
-    "Subito: se il server non può leggere le pagine ma gli avvisi email arrivano, la riga lo dice e consiglia le email.",
-    "Corretti il report, che non mostrava eBay e Subito, e il pulsante «Apri su Vinted» che compariva su ogni annuncio dopo «Salva» in Telegram."
+    "Scrivi cosa cerchi come lo diresti, incolla un link o una lista di desideri, parti da un modello. L'anteprima dice se la ricerca è troppo generica o troppo stretta.",
+    "Watchlist anche da un link: storia dei prezzi e delle modifiche, note, stati, confronto, voto di convenienza e avviso se scende o sparisce.",
+    "Centro notifiche, riepiloghi al posto delle raffiche, avvisi solo per i prezzi bassi se vuoi così.",
+    "Italiano, inglese, francese e tedesco. Tema chiaro, scuro o come il dispositivo.",
+    "Avvio guidato, diciotto guide, diagnostica del conto e segnalazioni con risposta dentro Scoutly.",
+    "Ricerche in comune con altre persone, link per condividere, cestino e archivio.",
+    "I marketplace che rifiutano le letture si fermano e riprovano da soli, con calma.",
+    "Per chi gestisce: pannello con ruoli e verifica in due passaggi, copie di sicurezza cifrate, email via web, WhatsApp ufficiale, manutenzione programmata.",
+    "Corretti gli «avvisi non partiti» dove il server non può spedire email, e «Scheda video con scatola» scambiata per una scatola vuota.",
+    "Tutto quello che avevi resta: ricerche, canali, collegamenti, preferiti e impostazioni."
   ]
 }

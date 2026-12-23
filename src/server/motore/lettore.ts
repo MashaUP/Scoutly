@@ -1,5 +1,5 @@
 // Il giro: una richiesta alla volta per ogni marketplace letto, con calma. Prima le anteprime di chi sta aspettando, poi le ricerche
-// in orario, poi, se avanza tempo e tetto, le pagine dei singoli annunci (descrizioni da leggere, preferiti da ricontrollare).
+// in orario, poi, se avanza tempo e tetto, le pagine dei singoli annunci: descrizioni da leggere, avvisi in ritardo da verificare, preferiti da ricontrollare.
 // Ogni marketplace ha il suo ciclo e il suo stato: un errore su eBay non tocca Vinted, e viceversa.
 
 import { NOME_FONTE } from '../../condiviso/tipi.ts';
@@ -9,12 +9,14 @@ import { ErroreFonte } from '../fonti/errori.ts';
 import type { Categoria } from '../fonti/vinted.ts';
 import { scrivi } from '../registro.ts';
 import { avvisaGestori } from '../avvisi/gestori.ts';
-import { contaPagina, domattina, fermaFonte, statoFonte, usoOggi } from './fonti.ts';
+import { ATTESA_VERIFICA_MS, CONTROLLATO, RITARDO_MS } from './ritardi.ts';
+import { attesaChiesta, minutiTentativo, TENTATIVI_LETTURA } from './circuito.ts';
+import { apriCircuito, chiudiCircuito, contaPagina, domattina, FUSO_SERVER, statoFonte, usoOggi, type Apertura } from './fonti.ts';
+import { avvisaIscritti } from './notifiche.ts';
 import { aggiornaProssimo, riserva, ritmo } from './ricerche.ts';
 import { registraDettaglio, registraPagina, type PaginaSalvata } from './valuta.ts';
 
 export { AGENTE };
-const TENTATIVI_MIN = [1, 5, 30];
 const ERRORI_PRIMA_DELLA_PAUSA = 5;
 const INTERROTTA_DOPO_MS = 5 * 60_000;
 /** Pagine di annunci illeggibili di fila prima di smettere di leggerle fino al giorno dopo. */
@@ -71,14 +73,18 @@ async function prendiLavoro(ctx: Contesto, c: Connettore, conDettagli: boolean):
       return { tipo: 'giro', letturaId: nuova!.id, pianoId: p.id, indirizzo: p.indirizzo };
     }
     if (!conDettagli) return null;
-    // Dopo ogni giro al massimo qualche pagina di annunci: le ricerche restano la prima cosa.
+    // Dopo ogni giro al massimo qualche pagina di annunci: le ricerche restano la prima cosa. Senza giri (chi ha solo la watchlist) si riparte ogni mezz'ora.
     const dopoGiro = await t.uno<{ n: number }>(`select count(*)::int as n from letture where fonte = $1 and motivo = 'dettaglio'
-      and creata_il > coalesce((select max(creata_il) from letture where fonte = $1 and motivo = 'giro'), 'epoch')`, [c.fonte]);
+      and creata_il > greatest(coalesce((select max(creata_il) from letture where fonte = $1 and motivo = 'giro'), 'epoch'), $2::timestamptz)`, [c.fonte, new Date(ora.getTime() - 30 * 60_000)]);
     if (dopoGiro!.n >= c.dettagliGiro(ctx)) return null;
     const ricontrollo = new Date(ora.getTime() - c.ricontrolloMs);
-    // Prima le descrizioni che una ricerca aspetta (dalla più vecchia), poi i preferiti da ricontrollare.
+    // Prima le descrizioni che una ricerca aspetta (dalla più vecchia), poi gli annunci di un avviso in ritardo, poi i preferiti da ricontrollare.
     const a = await t.uno<{ id: string; id_esterno: string; url: string; preferito: boolean }>(`select a.id, a.id_esterno, a.url, false as preferito from attese_descrizione d join annunci a on a.id = d.annuncio_id
         where a.fonte = $1 and a.descrizione_letta_il is null and not a.svuotato and (d.tentata_il is null or d.tentata_il < $2) order by d.chiesta_il limit 1`, [c.fonte, new Date(ora.getTime() - 3600_000)])
+      ?? await t.uno<{ id: string; id_esterno: string; url: string; preferito: boolean }>(`select a.id, a.id_esterno, a.url, true as preferito from annunci a
+        where a.fonte = $1 and not a.svuotato and coalesce(a.disponibilita, '') not in ('chiuso', 'rimosso') and ${CONTROLLATO('a')} < $2
+        and exists (select 1 from avvisi v where v.annuncio_id = a.id and v.stato = 'in_attesa' and not v.urgente and v.creato_il < $2 and v.prossimo_il between $3 and $4)
+        order by (select min(v.prossimo_il) from avvisi v where v.annuncio_id = a.id and v.stato = 'in_attesa') limit 1`, [c.fonte, new Date(ora.getTime() - RITARDO_MS), new Date(ora.getTime() - ATTESA_VERIFICA_MS), new Date(ora.getTime() + 5 * 60_000)])
       ?? await t.uno<{ id: string; id_esterno: string; url: string; preferito: boolean }>(`select a.id, a.id_esterno, a.url, true as preferito from annunci a
         where a.fonte = $1 and not a.svuotato and coalesce(a.disponibilita, '') not in ('chiuso', 'rimosso') and coalesce(a.disponibilita_il, a.ricontrollato_il) < $2
         and exists (select 1 from riscontri r where r.annuncio_id = a.id and r.salvato_il is not null and r.acquistato_il is null) order by coalesce(a.disponibilita_il, a.ricontrollato_il) limit 1`, [c.fonte, ricontrollo]);
@@ -122,13 +128,27 @@ export async function passo(ctx: Contesto, c: Connettore = VINTED): Promise<bool
       await riuscita(ctx, c, lavoro, pagina, Date.now() - inizio);
       if (pagina.categorie) await salvaCategorie(ctx, pagina.categorie);
     }
+    // La prova è riuscita: il circuito si richiude, e chi aveva saputo dello stop sa anche che è passato.
+    if (fonte.circuito !== 'chiuso' && await chiudiCircuito(ctx, c.fonte)) await ripartita(ctx, c);
   } catch (e) {
     const errore = e instanceof ErroreFonte ? e : new ErroreFonte('temporaneo', 'Errore interno durante la lettura.');
     if (!(e instanceof ErroreFonte)) await annota(ctx, `lettore/${c.fonte}`, e);
-    await fallita(ctx, c, lavoro, errore, Date.now() - inizio);
+    await fallita(ctx, c, lavoro, errore, Date.now() - inizio, fonte.circuito === 'semiaperto');
   }
   return true;
 }
+
+async function ripartita(ctx: Contesto, c: Connettore): Promise<void> {
+  await avvisaGestori(ctx, `${c.nome} ha ripreso a leggere.`);
+  await avvisaIscritti(ctx, c.fonte, { tipo: 'collegamento', chiave: `ripartito:${c.fonte}:${ctx.ora().toISOString().slice(0, 13)}`, testo: '{0} ha ripreso: le tue ricerche si leggono di nuovo.', valori: [c.nome], url: '/impostazioni#marketplace' });
+}
+
+/** Il circuito si è aperto: lo sanno chi gestisce (la prima volta, poi ogni tre) e, una volta per stop, chi ha ricerche lì. */
+async function fermata(ctx: Contesto, c: Connettore, motivo: string, a: Apertura): Promise<void> {
+  if (a.aperture === 1 || a.aperture % 3 === 0) await avvisaGestori(ctx, `${c.nome} è fermo. ${motivo} Riprovo con una lettura sola ${quandoDetto(a.finoA)}.${a.aperture > 1 ? ` È lo stop numero ${a.aperture} di fila.` : ''}`);
+  if (a.aperture === 1) await avvisaIscritti(ctx, c.fonte, { tipo: 'collegamento', chiave: `fermo:${c.fonte}:${a.finoA.toISOString()}`, testo: '{0} è fermo: {1} Le ricerche sugli altri marketplace continuano.', valori: [c.nome, motivo], url: '/impostazioni#marketplace' });
+}
+const quandoDetto = (d: Date): string => new Intl.DateTimeFormat('it-IT', { timeZone: FUSO_SERVER, weekday: 'long', hour: '2-digit', minute: '2-digit' }).format(d).replace(' alle ore ', ' alle ').replace(/,? (\d)/, ' alle $1');
 
 async function riuscita(ctx: Contesto, c: Connettore, l: Exclude<Lavoro, { tipo: 'dettaglio' }>, p: PaginaLetta, durata: number): Promise<void> {
   const ora = ctx.ora();
@@ -164,10 +184,13 @@ async function dettaglioLetto(ctx: Contesto, c: Connettore, l: Extract<Lavoro, {
   scrivi('info', 'lettore', 'Annuncio letto', { fonte: c.fonte, disponibilita: d.disponibilita, descrizione: d.descrizione !== null, ms: durata });
 }
 
-async function fallita(ctx: Contesto, c: Connettore, l: Lavoro, e: ErroreFonte, durata: number): Promise<void> {
+async function fallita(ctx: Contesto, c: Connettore, l: Lavoro, e: ErroreFonte, durata: number, inProva = false): Promise<void> {
   const ora = ctx.ora();
   await ctx.db.q(`update letture set stato = 'fallita', finita_il = $2, durata_ms = $3, classe = $4, errore = $5 where id = $1`, [l.letturaId, ora, durata, e.classe, e.message]);
   if (l.tipo !== 'dettaglio' && l.pianoId) await ctx.db.q('update piani set in_corso_da = null where id = $1', [l.pianoId]);
+  await ctx.db.q('update fonti set ultimo_errore = $2, ultimo_errore_il = $3 where id = $1', [c.fonte, e.message, ora]);
+  // «Non ha risposto» non vuol dire venduto: si segna quando è successo, la disponibilità resta quella di prima.
+  if (l.tipo === 'dettaglio' && e.classe === 'temporaneo') await ctx.db.q('update annunci set irraggiungibile_il = $2 where id = $1', [l.annuncioId, ora]);
   scrivi('avviso', 'lettore', e.message, { fonte: c.fonte, classe: e.classe, ...e.diagnosi });
 
   if (e.classe === 'autenticazione') {
@@ -183,10 +206,11 @@ async function fallita(ctx: Contesto, c: Connettore, l: Lavoro, e: ErroreFonte, 
     if (l.tipo === 'dettaglio') await ctx.db.q('update attese_descrizione set tentata_il = null where annuncio_id = $1', [l.annuncioId]);
     return;
   }
-  if (e.classe === 'blocco' || (e.classe === 'contratto' && l.tipo !== 'dettaglio')) {
-    const r = await fermaFonte(ctx, c.fonte, e.message);
+  if (e.classe === 'blocco' || (e.classe === 'contratto' && l.tipo !== 'dettaglio') || (inProva && e.classe !== 'richiesta')) {
+    // In prova anche un errore di rete riapre: una lettura sola, poi di nuovo ad aspettare.
+    const r = await apriCircuito(ctx, c.fonte, e.message, e.classe === 'temporaneo' ? 'errori' : 'rifiuto', attesaChiesta(e.diagnosi.attesa, ora));
     await annota(ctx, c.fonte, `${e.message} ${JSON.stringify(e.diagnosi)}`);
-    await avvisaGestori(ctx, `${c.nome} è fermo. ${e.message} ${r.stato === 'manuale' ? 'È il terzo stop in sette giorni: riparte solo da Impostazioni › Marketplace.' : 'Riprovo domani mattina.'}`);
+    await fermata(ctx, c, e.message, r);
     return;
   }
   await ctx.db.q('update fonti set ultima_lettura = $1 where id = $2', [ora, c.fonte]);
@@ -209,17 +233,13 @@ async function fallita(ctx: Contesto, c: Connettore, l: Lavoro, e: ErroreFonte, 
     }
     return;
   }
-  // Temporaneo: si riprova dopo 1, 5 e 30 minuti, poi alla fascia successiva.
+  // Temporaneo: si riprova dopo 1, 5 e 25 minuti, poi alla fascia successiva. Troppi di fila, su qualsiasi ricerca, aprono il circuito.
   const f = await ctx.db.uno<{ errori_di_fila: number }>('update fonti set errori_di_fila = errori_di_fila + 1 where id = $1 returning errori_di_fila', [c.fonte]);
-  if (f!.errori_di_fila >= ERRORI_PRIMA_DELLA_PAUSA) {
-    await ctx.db.q(`update fonti set stato = 'pausa', motivo = $1, fino_a = $2, errori_di_fila = 0 where id = $3`, [e.message, new Date(ora.getTime() + 30 * 60_000), c.fonte]);
-  }
+  if (f!.errori_di_fila >= ERRORI_PRIMA_DELLA_PAUSA) await fermata(ctx, c, e.message, await apriCircuito(ctx, c.fonte, e.message, 'errori', attesaChiesta(e.diagnosi.attesa, ora)));
   if (l.tipo === 'giro') {
     const p = await ctx.db.uno<{ tentativi: number }>('update piani set tentativi = tentativi + 1 where id = $1 returning tentativi', [l.pianoId]);
-    if (p && p.tentativi <= TENTATIVI_MIN.length) {
-      const minuti = TENTATIVI_MIN[p.tentativi - 1]! * (1 + Math.random() * 0.2);
-      await ctx.db.q('update piani set prossimo_il = $2 where id = $1', [l.pianoId, new Date(ora.getTime() + minuti * 60_000)]);
-    } else if (p) await ctx.db.tx((t) => aggiornaProssimoSaltando(ctx, t, l.pianoId));
+    if (p && p.tentativi <= TENTATIVI_LETTURA) await ctx.db.q('update piani set prossimo_il = $2 where id = $1', [l.pianoId, new Date(ora.getTime() + minutiTentativo(p.tentativi) * 60_000)]);
+    else if (p) await ctx.db.tx((t) => aggiornaProssimoSaltando(ctx, t, l.pianoId));
   }
 }
 

@@ -129,7 +129,7 @@ describe('Canali degli avvisi', () => {
 
   it('ore di silenzio e orari si salvano', async () => {
     await pagina.getByRole('switch', { name: 'Ore di silenzio' }).click();
-    await pagina.locator('.silenzio label', { hasText: /^alle/ }).getByRole('combobox').selectOption('7');
+    await pagina.locator('.silenzio label', { hasText: /^fino alle/ }).getByRole('combobox').selectOption('7');
     await pagina.getByText('Salvato').last().waitFor();
     await pagina.getByRole('tab', { name: 'Orari' }).click();
     await pagina.getByRole('button', { name: '20:00' }).click();

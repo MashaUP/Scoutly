@@ -36,7 +36,7 @@ env:
 jobs:
   pacchetto:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - name: Tag nel formato vx.y.z
         run: |
@@ -103,25 +103,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # Lo script del ramo principale: funziona anche annunciando di nuovo una release vecchia.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
       - name: Annuncia su Discord
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
-            echo "::warning::Segreto DISCORD_WEBHOOK_URL non impostato: niente annuncio su Discord."
-            exit 0
-          fi
-          case "$DISCORD_WEBHOOK_URL" in
-            https://discord.com/api/webhooks/*|https://discordapp.com/api/webhooks/*|https://ptb.discord.com/api/webhooks/*|https://canary.discord.com/api/webhooks/*) ;;
-            *) echo "::error::DISCORD_WEBHOOK_URL non sembra l'indirizzo di un webhook di Discord."; exit 1 ;;
-          esac
-          # Il repository è privato: nell'annuncio niente link a GitHub, chi legge su Discord non potrebbe aprirlo.
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json name,body > release.json
-          jq -n --slurpfile r release.json --arg tag "$TAG" '
-            $r[0] as $r | { username: "Scoutly", allowed_mentions: { parse: [] }, embeds: [{
-              title: (($r.name // "") | if . == "" then "Scoutly \($tag)" else . end)[0:250],
-              description: (($r.body // "") | if length > 3500 then .[0:3500] + "…" else . end), color: 5650149 }] }' > discord.json
-          codice=$(curl -sS -o risposta.txt -w '%{http_code}' -H 'Content-Type: application/json' --data @discord.json "${DISCORD_WEBHOOK_URL%%\?*}?wait=true")
-          if [ "$codice" != "200" ] && [ "$codice" != "204" ]; then echo "::error::Discord ha risposto $codice: $(head -c 300 risposta.txt)"; exit 1; fi
-          echo "Annunciata su Discord" >> "$GITHUB_STEP_SUMMARY"
+        run: node scripts/discord.mjs release

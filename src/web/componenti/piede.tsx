@@ -5,6 +5,7 @@ import { Vai } from '../percorso.tsx';
 import { api } from '../rete.ts';
 import type { Io } from '../tipi.ts';
 import { useAzione } from './base.tsx';
+import { ric, tx } from '../lingua.ts';
 
 declare const __VERSIONE__: string;
 export const VERSIONE = __VERSIONE__;
@@ -40,9 +41,9 @@ export const piuNuova = (a: string, b: string): boolean => { const [x, y] = [num
 
 export async function chiediVersione(): Promise<Versione> {
   const r = await fetch('/version.json', { cache: 'no-store' }).catch(() => null);
-  if (!r?.ok) throw new Error('Non riesco a leggere la versione: controlla la connessione e riprova.');
+  if (!r?.ok) throw new Error(tx('Non riesco a leggere la versione: controlla la connessione e riprova.'));
   const j = (await r.json()) as Partial<Versione>;
-  if (!/^\d+\.\d+\.\d+$/.test(j.version ?? '')) throw new Error('La versione sul server è scritta male.');
+  if (!/^\d+\.\d+\.\d+$/.test(j.version ?? '')) throw new Error(tx('La versione sul server è scritta male.'));
   return { version: j.version!, date: String(j.date ?? ''), notes: Array.isArray(j.notes) ? j.notes.filter((n) => typeof n === 'string').slice(0, 12) : [] };
 }
 
@@ -72,8 +73,8 @@ export async function copiaReport(): Promise<void> {
 export function CercaAggiornamento() {
   const [esito, imposta] = useState<Versione | 'uguale' | null>(null);
   const { occupato, fai } = useAzione();
-  if (esito && esito !== 'uguale') return <span role="status">C'è la {esito.version}{esito.notes[0] ? `: ${esito.notes[0]}` : ''} <button type="button" className="collegamento" onClick={() => location.reload()}>Ricarica</button></span>;
-  return <button type="button" className="collegamento" disabled={occupato !== null} onClick={() => void fai('v', async () => { const v = await chiediVersione(); imposta(piuNuova(v.version, VERSIONE) ? v : 'uguale'); })}>{esito === 'uguale' ? 'Hai già l\'ultima' : 'Cerca aggiornamento'}</button>;
+  if (esito && esito !== 'uguale') return <span role="status">{ric('C\'è la {0}{1} <2/>', esito.version, esito.notes[0] ? `: ${esito.notes[0]}` : '', <button type="button" className="collegamento" onClick={() => location.reload()}>{tx('Ricarica')}</button>)}</span>;
+  return <button type="button" className="collegamento" disabled={occupato !== null} onClick={() => void fai('v', async () => { const v = await chiediVersione(); imposta(piuNuova(v.version, VERSIONE) ? v : 'uguale'); })}>{esito === 'uguale' ? tx('Hai già l\'ultima') : tx('Cerca aggiornamento')}</button>;
 }
 
 export function Piede({ io }: { io: Io | null }) {
@@ -81,12 +82,16 @@ export function Piede({ io }: { io: Io | null }) {
   const { occupato, fai } = useAzione();
   return (
     <footer className="piede">
-      <span>Scoutly {VERSIONE}</span>
+      <span>{ric('Scoutly {0}', VERSIONE)}</span>
       <CercaAggiornamento />
-      {io && <button type="button" className="collegamento" disabled={occupato !== null} onClick={() => void fai('report', copiaReport, 'Report copiato: incollalo dove segnali il problema')}>Copia il report</button>}
+      {io && <button type="button" className="collegamento" disabled={occupato !== null} onClick={() => void fai('report', copiaReport, tx('Report copiato: incollalo dove segnali il problema'))}>{tx('Copia il report')}</button>}
       {link.map((l) => <a key={l.id} href={l.url} target="_blank" rel="noreferrer noopener">{l.nome}</a>)}
-      <Vai a="/privacy">Privacy</Vai>
-      <Vai a="/termini">Condizioni</Vai>
+      <Vai a="/novita">{tx('Novità')}</Vai>
+      {io && <Vai a="/supporto">{tx('Segnala un problema')}</Vai>}
+      <Vai a="/privacy">{tx('Privacy')}</Vai>
+      <Vai a="/cookie">{tx('Cookie')}</Vai>
+      <Vai a="/termini">{tx('Condizioni')}</Vai>
+      <small className="piede-nota">{tx('Scoutly non è affiliato a Vinted, eBay, Subito, Wallapop, Telegram o WhatsApp. Luoghi: GeoNames, CC BY 4.0.')}</small>
     </footer>
   );
 }

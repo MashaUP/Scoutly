@@ -102,6 +102,12 @@ Andrea vuole eBay come Vinted, senza chiavi. Misure dal suo browser; le richiest
 - 8.2(c) e 9.7: niente id degli utenti di eBay; niente copie o distribuzione oltre l'uso permesso. Scoutly non legge il venditore ed esclude eBay dalle esportazioni.
 - Cancellazione degli account: tutte le applicazioni devono iscriversi alle notifiche. eBay manda `GET <indirizzo>?challenge_code=…` e vuole `{"challengeResponse": sha256(codice + token di verifica + indirizzo)}`; il token ha 32-80 caratteri (lettere, numeri, `_`, `-`). Le notifiche vere arrivano in POST: Scoutly risponde 204 senza fare altro, perché non conserva dati degli utenti di eBay (la firma `x-ebay-signature` non si controlla).
 
+**Ricerca da una foto** (documentazione letta il 23/12, mai provata con chiavi vere): `POST /buy/browse/v1/item_summary/search_by_image` con l'immagine in base64 esiste solo per alcuni siti (Stati Uniti, Germania, Regno Unito, Australia), non per l'Italia. Scoutly la chiede a `EBAY_DE` e usa solo i titoli, per ricavare il nome dell'oggetto; la ricerca vera parte poi su eBay.it. La foto non si conserva.
+
+## Un annuncio seguito da un link, 23 dicembre 2026
+
+Titolo e foto si leggono dal blocco JSON-LD `Product` della pagina (`name`, `image`: campi di schema.org). Su Vinted sono stati visti il 18/12. **Dedotto:** gli stessi campi nelle pagine di Subito (dove del blocco si erano visti prezzo e valuta) e di eBay. Se mancano, resta il titolo ricavato dal link.
+
 ## Subito, avvisi email (facoltativi)
 
 Fino alla 0.4.0 Scoutly non apriva il sito e leggeva solo le email che Subito manda alla persona e che la persona inoltra. Dalla 0.5.0 legge la pagina dei risultati (sopra); gli inoltri restano possibili.
@@ -112,7 +118,7 @@ Fino alla 0.4.0 Scoutly non apriva il sito e leggeva solo le email che Subito ma
 
 ## Subito dal server di Railway, 19 dicembre 2026
 
-Dalla 0.5.0 sul server di Andrea: la pagina dei risultati ha risposto **403** al primo giro e Subito si è fermato fino al mattino dopo («Riprende domani alle 07:21»). Dal browser di casa la stessa pagina si legge. Conclusione provvisoria: Subito rifiuta gli indirizzi dei server, non la forma delle richieste. Scoutly non insiste e non aggira (niente proxy, niente browser mascherati, niente interfaccia interna dell'app). Da quel server la via sono gli avvisi email inoltrati; Scoutly ritenta una volta al giorno.
+Dalla 0.5.0 sul server di Andrea: la pagina dei risultati ha risposto **403** al primo giro e Subito si è fermato fino al mattino dopo («Riprende domani alle 07:21»). Dal browser di casa la stessa pagina si legge. Conclusione provvisoria: Subito rifiuta gli indirizzi dei server, non la forma delle richieste. Scoutly non insiste e non aggira (niente proxy, niente browser mascherati, niente interfaccia interna dell'app). Da quel server la via sono gli avvisi email inoltrati. Dalla 0.7.0 riprova da solo con una lettura sola, dopo 12 ore e poi ogni volta dopo il doppio, fino a una settimana.
 
 ## eBay dal server di Railway, 18-19 dicembre 2026
 
@@ -129,7 +135,9 @@ Le pagine dei risultati hanno risposto 403 dal server (18/12). Il 19/12 Andrea h
 - `it.wallapop.com/robots.txt` vieta `/search`, `/app/` e ogni indirizzo con `?` (`/*?`). `/app/search` reindirizza a `/search`.
 - La pagina `/search` contiene in `__NEXT_DATA__` solo testi e categorie: gli annunci arrivano dopo, dall'interfaccia interna `api.wallapop.com/api/v3/search/section`. Senza posizione mostrava annunci spagnoli con i titoli tradotti.
 - Non serve accedere; il sito sta dietro CloudFront. `api.wallapop.com/robots.txt` rimanda alla pagina principale.
-- Le condizioni d'uso vietano i programmi automatici. Proposta: resta «solo link». Decisione di Andrea in sospeso.
+- Le condizioni d'uso vietano i programmi automatici.
+- Ricerche salvate (centro assistenza di Wallapop, letto il 23/12): gli avvisi arrivano solo come notifiche dell'app, non via email. Quindi non si può nemmeno inoltrarli a Scoutly come per Subito.
+- **Conclusione (0.7.0): solo link.** Non c'è un'interfaccia pubblica, il robots.txt chiude la ricerca e l'unica strada sarebbe quella interna, che Scoutly non usa (`npm run check` la vieta). Il link porta parole, prezzo minimo e massimo e ordine; il riepilogo del giorno ricorda di aprirlo. Se Wallapop aprirà un'interfaccia o darà un permesso scritto, si aggiunge un connettore.
 
 ## Telegram, 19 dicembre 2026
 

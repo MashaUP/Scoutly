@@ -13,7 +13,8 @@ import { robotsPermette } from './robots.ts';
 import { controllaBlocco, leggiAnnuncio, leggiRicerca, scarica, type Categoria, type FiltroLetto, type Lettore } from './vinted.ts';
 
 export type PaginaLetta = { annunci: AnnuncioLetto[]; totale: number | null; filtri: FiltroLetto[]; note: string[]; modo?: string; categorie?: Categoria[] | null };
-export type Dettaglio = { descrizione: string | null; disponibilita: Disponibilita | null; prezzo: number | null; valuta: string | null };
+/** `titolo` e `foto` solo se la pagina li dice: servono agli annunci seguiti da un link, che all'inizio hanno solo l'indirizzo. */
+export type Dettaglio = { descrizione: string | null; disponibilita: Disponibilita | null; prezzo: number | null; valuta: string | null; titolo?: string | null; foto?: string | null };
 export type FonteLetta = Extract<Fonte, 'vinted' | 'ebay' | 'subito'>;
 export const FONTI_LETTE: readonly FonteLetta[] = ['vinted', 'ebay', 'subito'];
 

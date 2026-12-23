@@ -39,7 +39,8 @@ export type Palco = Mondo & {
   url: string; google: GoogleFinto; browser: Browser;
   /** Una finestra nuova, come un'altra persona o un altro dispositivo. */
   finestra: (o?: { larghezza?: number; altezza?: number; telefono?: boolean; prima?: (c: BrowserContext) => Promise<void> }) => Promise<{ pagina: Page; contesto: BrowserContext; errori: string[] }>;
-  entra: (p: Page) => Promise<void>;
+  /** Entra con Google. La visita guidata del primo accesso si salta, tranne nella prova che la guarda. */
+  entra: (p: Page, o?: { visita?: boolean }) => Promise<void>;
   smonta: () => Promise<void>;
 };
 
@@ -61,13 +62,20 @@ export async function palco(o: { modo?: 'casa' | 'server'; quando?: string; env?
       await contesto.route(/^https?:\/\/(?!localhost|127\.0\.0\.1)/, (r) => (r.request().resourceType() === 'image' ? r.fulfill({ contentType: 'image/svg+xml', body: fotoFinta(r.request().url()) }) : r.abort()));
       await f.prima?.(contesto);
       const pagina = await contesto.newPage();
+      if (process.env.E2E_ATTESA) pagina.setDefaultTimeout(Number(process.env.E2E_ATTESA));
       if (o.quando) await pagina.clock.setSystemTime(m.orologio.ora());
       const errori: string[] = [];
       pagina.on('pageerror', (e) => errori.push(`pagina: ${e.message}`));
       pagina.on('console', (c) => { if (c.type() === 'error' && !/Failed to load resource/.test(c.text())) errori.push(`console: ${c.text()}`); });
       return { pagina, contesto, errori };
     },
-    entra: async (p) => { await p.goto(url); await p.getByRole('link', { name: 'Entra con Google' }).click(); await p.getByRole('heading', { level: 1, name: /Ciao/ }).waitFor(); },
+    entra: async (p, f = {}) => {
+      await p.goto(url);
+      await p.getByRole('link', { name: 'Entra con Google' }).first().click();
+      await p.getByRole('heading', { level: 1, name: /Ciao/ }).waitFor();
+      const via = p.getByRole('button', { name: 'Salta la visita' });
+      if (!f.visita && await via.count()) { await via.click(); await via.waitFor({ state: 'detached' }); }
+    },
     smonta: async () => {
       await browser.close();
       await lavoro?.ferma();
@@ -103,5 +111,5 @@ export async function foto(p: Page, nome: string, intera = false): Promise<void>
 export const sborda = (p: Page): Promise<string[]> => p.evaluate(() => {
   const largo = document.documentElement.clientWidth;
   // Anche dentro una finestra, che taglia quello che esce senza far comparire la barra di scorrimento. Quello che scorre apposta non conta.
-  return [...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > largo + 1 && !e.closest('.scorri, .linguette, .solo-voce, .salta, .onda'); }).slice(0, 5).map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right)}>${largo}`);
+  return [...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > largo + 1 && !e.closest('.scorri, .linguette, .solo-voce, .salta, .onda, .pannello-menu, .barra-azioni'); }).slice(0, 5).map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right)}>${largo}`);
 });

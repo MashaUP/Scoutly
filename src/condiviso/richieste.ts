@@ -3,8 +3,9 @@
 // Parametri misurati il 18/12/2026 (docs/SITE_NOTES.md); quelli dell'interfaccia di eBay vengono dalla sua documentazione.
 
 import { nomiDi } from './confronto.ts';
+import { daCercareAnche } from './sinonimi.ts';
 import { parole } from './testo.ts';
-import { ambitoPer, mercatoDi, specPer } from './spec.ts';
+import { ambitoPer, mercatoDi, prezzoMassimo, specPer } from './spec.ts';
 import { SITO_FONTE, type Fonte, type Spec } from './tipi.ts';
 import { chiaveVinted, indirizzoVinted, leggiLinkVinted, type RichiestaVinted } from './vinted-url.ts';
 
@@ -12,6 +13,18 @@ export type RichiestaPiano =
   | { fonte: 'vinted'; chiave: string; indirizzo: string; richiesta: RichiestaVinted }
   | { fonte: 'ebay'; chiave: string; indirizzo: string }
   | { fonte: 'subito'; chiave: string; indirizzo: string };
+
+/** Al massimo tre nomi equivalenti in più: ogni nome è una pagina da leggere a ogni giro. */
+const ALTRI_NOMI = 3;
+/** I nomi con cui si cerca sui marketplace: quelli scritti dalla persona e, se vuole, quelli equivalenti. */
+export function nomiDaCercare(spec: Spec): string[] {
+  const nomi = nomiDi(spec);
+  if (!spec.sinonimi || spec.esatta) return nomi;
+  const uguale = (a: string, b: string): boolean => parole(a).join('') === parole(b).join('');
+  const altri: string[] = [];
+  for (const n of nomi) { const a = daCercareAnche(n); if (a && ![...nomi, ...altri].some((x) => uguale(x, a)) && altri.length < ALTRI_NOMI) altri.push(a); }
+  return [...nomi, ...altri];
+}
 
 /** L'interfaccia Browse di eBay. In prova l'origine cambia, il percorso no. */
 export const EBAY_API = 'https://api.ebay.com';
@@ -27,8 +40,8 @@ export function richiesteVinted(spec: Spec): RichiestaPiano[] {
     host: 'www.vinted.it', testo: '', categorie: e.categoria ? [e.categoria.id] : [],
     filtri: e.condizioni.length ? { status_ids: [...e.condizioni].sort((a, b) => a - b) } : {}, prezzoDa: null, prezzoA: null, valuta: 'EUR',
   };
-  const prezzi = { prezzoDa: e.prezzoDa ?? base.prezzoDa, prezzoA: e.prezzoA ?? base.prezzoA };
-  const testi = base.testo ? [base.testo] : nomiDi(spec);
+  const prezzi = { prezzoDa: e.prezzoDa ?? base.prezzoDa, prezzoA: prezzoMassimo(e) ?? base.prezzoA };
+  const testi = base.testo ? [base.testo] : nomiDaCercare(spec);
   const uniche = new Map<string, RichiestaPiano>();
   for (const testo of testi.length ? testi : ['']) {
     const richiesta = { ...base, ...prezzi, testo };
@@ -46,7 +59,8 @@ export function filtriEbay(spec: Spec): string[] {
   const m = mercatoDi(spec, 'ebay');
   const f: string[] = [];
   // Solo intervalli chiusi, come negli esempi della documentazione. Un minimo da solo lo controlla Scoutly.
-  if (e.prezzoA !== null) f.push(`price:[${euroApi(e.prezzoDa ?? 0)}..${euroApi(e.prezzoA)}]`, 'priceCurrency:EUR');
+  const massimo = prezzoMassimo(e);
+  if (massimo !== null) f.push(`price:[${euroApi(e.prezzoDa ?? 0)}..${euroApi(massimo)}]`, 'priceCurrency:EUR');
   if (m.stato === 'nuovo') f.push('conditions:{NEW}');
   if (m.stato === 'usato') f.push('conditions:{USED}');
   if (m.vendita === 'asta') f.push('buyingOptions:{AUCTION}');
@@ -62,7 +76,7 @@ export function richiesteEbay(spec: Spec): RichiestaPiano[] {
   if (!spec.fonti.includes('ebay')) return [];
   const filtri = filtriEbay(spec);
   const uniche = new Map<string, RichiestaPiano>();
-  for (const nome of nomiDi(spec)) {
+  for (const nome of nomiDaCercare(spec)) {
     const q = parole(nome).join(' ');
     if (!q) continue;
     const p = new URLSearchParams({ q });
@@ -107,7 +121,7 @@ export function richiesteSubito(spec: Spec): RichiestaPiano[] {
   if (!spec.fonti.includes('subito')) return [];
   const soloTitolo = ambitoPer(spec, 'subito') === 'titolo';
   const uniche = new Map<string, RichiestaPiano>();
-  for (const nome of nomiDi(spec)) {
+  for (const nome of nomiDaCercare(spec)) {
     const q = parole(nome).join(' ');
     if (!q) continue;
     const p = new URLSearchParams({ q });
@@ -162,14 +176,15 @@ export const titoloDi = (spec: Spec): string => {
  * così l'anteprima si aggiorna da sola senza tornare sui marketplace.
  */
 export function coperta(prima: Spec, dopo: Spec): boolean {
-  const largo = (s: Spec): Spec => ({ ...s, prezzoDa: null, prezzoA: null, condizioni: [], mercati: Object.fromEntries(Object.entries(s.mercati ?? {}).map(([f, m]) => [f, { ...m, prezzoDa: undefined, prezzoA: undefined }])) });
+  const largo = (s: Spec): Spec => ({ ...s, prezzoDa: null, prezzoA: null, prezzoFlessibile: 0, condizioni: [], mercati: Object.fromEntries(Object.entries(s.mercati ?? {}).map(([f, m]) => [f, { ...m, prezzoDa: undefined, prezzoA: undefined }])) });
   const chiavi = (s: Spec): string => richiesteDi(largo(s)).map((r) => r.chiave).sort().join('|');
   if (chiavi(prima) !== chiavi(dopo)) return false;
   for (const f of ['vinted', 'ebay'] as const) {
     if (!dopo.fonti.includes(f)) continue;
     const a = specPer(prima, f);
     const b = specPer(dopo, f);
-    if (a.prezzoA !== null && (b.prezzoA === null || b.prezzoA > a.prezzoA)) return false;
+    const [ma, mb] = [prezzoMassimo(a), prezzoMassimo(b)];
+    if (ma !== null && (mb === null || mb > ma)) return false;
     if (a.prezzoDa !== null && (b.prezzoDa === null || b.prezzoDa < a.prezzoDa)) return false;
   }
   if (!prima.link && prima.condizioni.length && (!dopo.condizioni.length || dopo.condizioni.some((c) => !prima.condizioni.includes(c)))) return false;

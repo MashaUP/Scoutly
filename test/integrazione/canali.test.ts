@@ -47,6 +47,17 @@ describe('La casella di Scoutly', () => {
     assert.equal(await controllaPosta(m.ctx), 0, 'la seconda volta non c\'è niente di nuovo');
   });
 
+  it('una lettera con l\'HTML annidato apposta non rallenta e non ferma quelle dopo', async () => {
+    const ora = m.orologio.ora();
+    const lettera = (id: string, html: string): string => `X-Forwarded-To: ${mio}\nFrom: noreply@subito.it\nSubject: Prova\nMessage-ID: <${id}@s.it>\nMIME-Version: 1.0\nContent-Type: text/html; charset=utf-8\nContent-Transfer-Encoding: base64\n\n${Buffer.from(html).toString('base64').replace(/(.{76})/g, '$1\n')}\n`;
+    m.imap.arriva(lettera('annidata', `${'<b><i>'.repeat(120_000)}ciao`), ora);
+    m.imap.arriva(lettera('dopo', '<a href="https://www.subito.it/hobby-collezionismo/terrorscape-nuovo-roma-612345999.htm">Terrorscape nuovo</a> 50 €'), ora);
+    const da = performance.now();
+    assert.equal(await controllaPosta(m.ctx), 2);
+    assert.ok(performance.now() - da < 3000, `${Math.round(performance.now() - da)} ms`);
+    assert.deepEqual((await m.db.q<{ tipo: string; quanti: number }>(`select tipo, quanti from posta where id_messaggio in ('<annidata@s.it>', '<dopo@s.it>') order by quanti`)).map((r) => [r.tipo, r.quanti]), [['non_riconosciuta', 0], ['annunci', 1]]);
+  });
+
   it('con la password sbagliata si ferma con un errore, senza scriverla nel registro', async () => {
     m.imap.password = 'cambiata';
     await assert.rejects(controllaPosta(m.ctx), (e) => !String((e as Error).message).includes('abcdabcd'));
@@ -59,26 +70,33 @@ describe('Notifiche del browser', () => {
   before(async () => { spinte = await new SpinteFinte().apri(); m = await mondo({ quando: '2026-12-15T07:30:00Z' }); });
   after(async () => { await m.chiudi(); await spinte.chiudi(); });
 
-  it('tre annunci uno per uno, il resto insieme; se il browser si disiscrive il canale si ferma', async () => {
+  it('fino a tre annunci uno per uno, di più in una notifica sola; se il browser si disiscrive il canale si ferma', async () => {
     const u = await m.utente();
     const id = await aggiungiBrowser(m.ctx, u, spinte.iscrizione, 'Chrome su Windows');
     await crea(m, u, { nome: 'Terrorscape' });
     m.vinted.annunci = [];
     await m.leggi();
-    m.vinted.annunci = Array.from({ length: 5 }, (_, i) => ({ id: 10 + i, titolo: `Terrorscape numero ${i}`, prezzo: 40 + i }));
+    m.vinted.annunci = Array.from({ length: 3 }, (_, i) => ({ id: 10 + i, titolo: `Terrorscape numero ${i}`, prezzo: 40 + i }));
     m.orologio.vai('2026-12-15T12:00:30Z');
     await m.leggi();
-    assert.equal(await consegna(m.ctx), 5);
-    assert.equal(spinte.ricevute.length, 4);
+    assert.equal(await consegna(m.ctx), 3);
+    assert.equal(spinte.ricevute.length, 3);
     const [prima] = spinte.ricevute;
     assert.equal(prima!.testo.titolo, 'Terrorscape numero 0');
     assert.match(String(prima!.testo.testo), /^40\s€.*Terrorscape$/);
     assert.match(String(prima!.testo.url), /^\/alert\/[0-9a-f-]{36}$/);
-    assert.equal(spinte.ricevute[3]!.testo.titolo, 'Altri 2 annunci');
+    // I pulsanti della notifica viaggiano già tradotti: il browser non sa in che lingua è il conto.
+    assert.deepEqual(prima!.testo.pulsanti, { apri: 'Guarda', no: 'Non c\'entra' });
+    m.vinted.annunci.unshift(...Array.from({ length: 5 }, (_, i) => ({ id: 50 + i, titolo: `Terrorscape altro ${i}`, prezzo: 40 + i })));
+    m.orologio.vai('2026-12-15T17:00:30Z');
+    await m.leggi();
+    assert.equal(await consegna(m.ctx), 5);
+    assert.equal(spinte.ricevute.length, 4);
+    assert.equal(spinte.ricevute[3]!.testo.titolo, '5 annunci nuovi');
 
     spinte.stato = 410;
     m.vinted.annunci.unshift({ id: 99, titolo: 'Terrorscape ultimo', prezzo: 30 });
-    m.orologio.vai('2026-12-15T17:00:30Z');
+    m.orologio.vai('2026-12-16T06:00:30Z');
     await m.leggi();
     assert.equal(await consegna(m.ctx), 0);
     const c = await m.db.uno<{ stato: string; motivo: string }>('select stato, motivo from canali where id = $1', [id]);

@@ -2,7 +2,9 @@
 
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as aspetta } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { scrivi } from './registro.ts';
 
 export type Riga = Record<string, unknown>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -47,6 +49,22 @@ export async function apriPostgres(indirizzo: string): Promise<Db> {
   return su(pool, false);
 }
 
+/**
+ * All'avvio il database può arrivare dopo di noi: un riavvio, la rete privata che si sta accendendo. Si aspetta fino a due minuti, invece di
+ * chiudere il processo e contare sui riavvii dell'hosting, che dopo qualche tentativo smette. Password o nome sbagliati non si aspettano.
+ */
+export async function aspettaDatabase(db: Pick<Db, 'uno'>, massimoMs = 120_000, pausaMs = 1000): Promise<void> {
+  const inizio = Date.now();
+  for (let n = 1; ; n++) {
+    try { await db.uno('select 1 as c'); return; } catch (e) {
+      const codice = (e as { code?: string }).code ?? '';
+      if (/^(?:28|3D)/.test(codice) || Date.now() - inizio > massimoMs) throw e;
+      if (n === 1) scrivi('avviso', 'db', 'Il database non risponde ancora: aspetto.', { codice });
+      await aspetta(Math.min(pausaMs * n, 10_000));
+    }
+  }
+}
+
 /** `cartella` assente = in memoria (test). */
 export async function apriInterno(cartella?: string): Promise<Db> {
   const { PGlite } = await import('@electric-sql/pglite');
@@ -67,6 +85,15 @@ export function istruzioni(sql: string): string[] {
 }
 
 const LUCCHETTO = 726172;
+const fileMigrazioni = async (cartella: string): Promise<string[]> => (await readdir(cartella)).filter((f) => /^\d{3}_[\w-]+\.sql$/.test(f)).sort();
+export const contaMigrazioni = async (): Promise<number> => (await fileMigrazioni(CARTELLA)).length;
+/** Quelle che la prossima `migra` applicherebbe. Un database vuoto le ha tutte. */
+export async function migrazioniMancanti(db: Db): Promise<string[]> {
+  const file = await fileMigrazioni(CARTELLA);
+  if (!(await db.uno(`select to_regclass('migrazioni') as t`).then((r) => (r as { t: unknown } | null)?.t))) return file;
+  const fatte = new Set((await db.q<{ nome: string }>('select nome from migrazioni')).map((r) => r.nome));
+  return file.filter((f) => !fatte.has(f));
+}
 
 /** Applica le migrazioni mancanti, una transazione per file. Restituisce i nomi di quelle applicate. */
 export async function migra(db: Db, cartella = CARTELLA): Promise<string[]> {
@@ -76,7 +103,7 @@ export async function migra(db: Db, cartella = CARTELLA): Promise<string[]> {
     await t.q('create table if not exists migrazioni (nome text primary key, quando timestamptz not null default now())');
   });
   const fatte = new Set((await db.q<{ nome: string }>('select nome from migrazioni')).map((r) => r.nome));
-  const file = (await readdir(cartella)).filter((f) => /^\d{3}_[\w-]+\.sql$/.test(f)).sort();
+  const file = await fileMigrazioni(cartella);
   const nuove: string[] = [];
   for (const nome of file) {
     if (fatte.has(nome)) continue;

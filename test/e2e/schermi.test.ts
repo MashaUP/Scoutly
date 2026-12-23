@@ -7,7 +7,7 @@ import { spec } from '../aiuti.ts';
 import { foto, palco, sborda, type Palco } from './aiuti.ts';
 
 const MISURE = [['telefono piccolo', 320, 640], ['telefono', 390, 844], ['tablet', 768, 1024], ['portatile', 1280, 800], ['schermo', 1920, 1080], ['TV', 3840, 2160]] as const;
-const PAGINE = ['/', '/ricerche', '/alert', '/preferiti', '/analytics', '/analytics?scheda=ricerche', '/analytics?scheda=marketplace', '/impostazioni#avvisi', '/impostazioni#orari', '/impostazioni#marketplace', '/impostazioni#account', '/impostazioni#gestione', '/impostazioni#informazioni', '/?nuova=1', '/privacy'];
+const PAGINE = ['/', '/ricerche', '/alert', '/preferiti', '/analytics', '/analytics?scheda=ricerche', '/analytics?scheda=marketplace', '/impostazioni#avvisi', '/impostazioni#orari', '/impostazioni#marketplace', '/impostazioni#account', '/gestione/collegamenti', '/impostazioni#informazioni', '/?nuova=1', '/privacy'];
 let p: Palco;
 let biscotti: Awaited<ReturnType<Palco['finestra']>>['contesto'] extends { cookies: () => Promise<infer C> } ? C : never;
 let ricerca: string;

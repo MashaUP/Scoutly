@@ -24,7 +24,7 @@ export function euro(c: number | null | undefined, valuta = 'EUR'): string {
   let f = FORMATI.get(k);
   if (!f) {
     try {
-      f = new Intl.NumberFormat('it-IT', { style: 'currency', currency: valuta, minimumFractionDigits: interi ? 0 : 2, maximumFractionDigits: interi ? 0 : 2 });
+      f = new Intl.NumberFormat('it-IT', { style: 'currency', currency: valuta, minimumFractionDigits: interi ? 0 : 2, maximumFractionDigits: interi ? 0 : 2, useGrouping: true });
     } catch {
       f = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2 });
     }

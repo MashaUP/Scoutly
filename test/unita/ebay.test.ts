@@ -115,7 +115,7 @@ describe('eBay: pagine del sito', () => {
     const ld = (disp: string): string => `<script type="application/ld+json">{"@context":"https://schema.org","@type":"ItemPage","url":"https://www.ebay.it/itm/960325360618"}</script><script type="application/ld+json">{"@type":"Product","@context":"https://schema.org","name":"RPG Accessories &amp; Ancient Horrors","offers":{"@type":"Offer","url":"https://www.ebay.it/itm/960325360618","itemCondition":"https://schema.org/NewCondition","availability":"https://schema.org/${disp}","priceCurrency":"EUR","price":"9.2"}}</script>`;
     const iframe = '<iframe id=desc_ifr title="Descrizione dell\'oggetto del venditore" sandbox="allow-scripts" height=100px src=https://itm.ebaydesc.com/itmdesc/960325360618?t=1797573924000&amp;category=2544&lang=it></iframe>';
     assert.deepEqual(leggiOggettoEbay(`<html><head>${ld('InStock')}</head><body>${iframe}</body></html>`), {
-      disponibilita: 'disponibile', prezzo: 920, valuta: 'EUR', descrizione: null, indirizzoDescrizione: 'https://itm.ebaydesc.com/itmdesc/960325360618?t=1797573924000&category=2544&lang=it',
+      disponibilita: 'disponibile', prezzo: 920, valuta: 'EUR', descrizione: null, titolo: 'RPG Accessories & Ancient Horrors', foto: null, indirizzoDescrizione: 'https://itm.ebaydesc.com/itmdesc/960325360618?t=1797573924000&category=2544&lang=it',
     });
     assert.equal(leggiOggettoEbay(`<html>${ld('OutOfStock')}</html>`).disponibilita, 'chiuso');
     assert.equal(leggiOggettoEbay('<html><body><div>Questa inserzione è terminata.</div></body></html>').disponibilita, 'chiuso');

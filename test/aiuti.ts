@@ -6,7 +6,10 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { SPEC_VUOTA, type Spec } from '../src/condiviso/tipi.ts';
 import { leggiConfig } from '../src/server/config.ts';
+import { casuale, impronta } from '../src/server/cifra.ts';
 import { creaContesto, type Contesto } from '../src/server/contesto.ts';
+import { scordaBandiere } from '../src/server/gestione/bandiere.ts';
+import { creaApp } from '../src/server/http/app.ts';
 import { apriInterno, apriPostgres, type Db } from '../src/server/db.ts';
 import { EBAY, SUBITO, VINTED } from '../src/server/fonti/connettori.ts';
 import { scordaToken } from '../src/server/fonti/ebay.ts';
@@ -58,7 +61,8 @@ export type Mondo = {
   chiudi: () => Promise<void>;
 };
 
-export async function mondo(opzioni: { quando?: string; env?: Record<string, string>; modo?: 'casa' | 'server'; orologio?: Orologio } = {}): Promise<Mondo> {
+/** `prepara` riceve il database vuoto prima delle migrazioni: serve a farlo com'era in una versione di prima. */
+export async function mondo(opzioni: { quando?: string; env?: Record<string, string>; modo?: 'casa' | 'server'; orologio?: Orologio; prepara?: (db: Db) => Promise<void> } = {}): Promise<Mondo> {
   const orologio = opzioni.orologio ?? new Orologio(opzioni.quando ?? '2026-12-15T06:30:00Z');
   const [vinted, telegram, posta, imap, ebay, subito] = await Promise.all([new VintedFinto().apri(), new TelegramFinto().apri(), new PostaFinta().apri(), new ImapFinto().apri(), new EbayFinto().apri(), new SubitoFinto().apri()]);
   scordaToken();
@@ -71,9 +75,12 @@ export async function mondo(opzioni: { quando?: string; env?: Record<string, str
     EBAY_INTERVALLO_SEC: '2', EBAY_CHIAMATE_GIORNO: '4500', EBAY_DETTAGLI_GIORNO: '500', EBAY_DETTAGLI_GIRO: '10',
     SUBITO_FINTO: subito.base, SUBITO_INTERVALLO_SEC: '30', SUBITO_ATTESA_MS: '800',
     // L'app Telegram per i gruppi: valori di prova, il client è finto.
-    TELEGRAM_APP_ID: '123456', TELEGRAM_APP_HASH: '0123456789abcdef0123456789abcdef', ...opzioni.env,
+    TELEGRAM_APP_ID: '123456', TELEGRAM_APP_HASH: '0123456789abcdef0123456789abcdef',
+    // La verifica in due passaggi ha le sue prove: nelle altre il pannello si apre senza.
+    SCOUTLY_2FA_GESTORI: 'consigliata', ...opzioni.env,
   });
   const db = await database();
+  await opzioni.prepara?.(db);
   const gruppi = new GruppiFinti();
   const ctx = await creaContesto(cfg, VERSIONE, { db, ora: orologio.ora, gruppiTelegram: gruppi });
   let n = 0;
@@ -107,3 +114,30 @@ export async function mondo(opzioni: { quando?: string; env?: Record<string, str
 }
 
 export const spec = (campi: Partial<Spec> = {}): Spec => ({ ...SPEC_VUOTA, altriNomi: [], obbligatorie: [], escluse: [], condizioni: [], fonti: ['vinted'], ...campi });
+
+/** Tra una prova e l'altra: via persone, annunci e letture, i marketplace come nuovi, l'orologio dove serve. */
+export async function daCapo(m: Mondo, quando = '2026-12-15T06:30:00Z'): Promise<void> {
+  await m.db.q('truncate utenti, piani, letture, annunci, invii, notifiche, errori, uso_fonti, stop_fonti, bandierine, registro_gestione, comunicazioni, manutenzioni, segnalazioni restart identity cascade');
+  await m.db.q(`update fonti set stato = 'attiva', circuito = 'chiuso', aperture = 0, aperto_il = null, sospesa_il = null, sospesa_motivo = null, motivo = null, fino_a = null, errori_di_fila = 0, ultima_lettura = null, ultimo_successo = null, ultimo_errore = null, ultimo_errore_il = null, dati = '{}'`);
+  await m.db.q(`delete from impostazioni where chiave in ('manutenzione', 'conservazione', 'consumi', 'battito', 'compiti')`);
+  scordaBandiere(m.ctx);
+  m.telegram.chiamate = [];
+  m.orologio.vai(quando);
+}
+
+export type Risposta = { stato: number; j: Record<string, unknown>; r: Response; testo: string };
+export type Chiama = (metodo: string, percorso: string, corpo?: unknown, altre?: Record<string, string>) => Promise<Risposta>;
+/** Una persona davanti al browser: una sessione vera, le richieste passano da tutta l'app (origine, limiti, ruoli). Senza utente: nessun accesso. */
+export async function naviga(m: Mondo, utente: string | null, opzioni: { verificata?: boolean; dispositivo?: string } = {}): Promise<Chiama> {
+  const gettone = casuale(32);
+  if (utente && m.ctx.cfg.modo === 'server') await m.db.q('insert into sessioni (impronta, utente_id, creata_il, usata_il, scade_il, dispositivo, verificata_il) values ($1, $2, $3, $3, $4, $5, $6)',
+    [impronta(gettone), utente, m.orologio.ora(), new Date(m.orologio.t + 60 * 86_400_000), opzioni.dispositivo ?? 'Chrome su Windows', opzioni.verificata ? m.orologio.ora() : null]);
+  const app = creaApp(m.ctx);
+  return async (metodo, percorso, corpo, altre = {}) => {
+    const r = await app.request(percorso, { method: metodo, headers: { ...(utente ? { cookie: `__Host-scoutly=${gettone}` } : {}), origin: m.ctx.cfg.url, host: new URL(m.ctx.cfg.url).host, ...(corpo === undefined ? {} : { 'content-type': 'application/json' }), ...altre }, ...(corpo === undefined ? {} : { body: typeof corpo === 'string' ? corpo : JSON.stringify(corpo) }) });
+    const testo = await r.clone().text();
+    let j: Record<string, unknown> = {};
+    try { j = JSON.parse(testo) as Record<string, unknown>; } catch { /* non è JSON */ }
+    return { stato: r.status, j, r, testo };
+  };
+}

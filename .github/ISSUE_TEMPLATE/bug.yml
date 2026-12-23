@@ -12,7 +12,7 @@ body:
     attributes:
       label: Versione
       description: "È in fondo a ogni pagina: «Scoutly x.y.z»."
-      placeholder: "0.1.0"
+      placeholder: "0.7.0"
     validations:
       required: true
   - type: dropdown

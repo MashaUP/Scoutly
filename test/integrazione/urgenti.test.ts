@@ -39,7 +39,7 @@ describe('Avvisi urgenti', () => {
   it('urgente solo l\'annuncio con le parole giuste: davanti agli altri, da solo, fissato, con «Visto»', async () => {
     await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Gloomhaven', urgenza: urgenza({ sempre: false, parole: ['jaws of the lion'], volte: 3, ogniMin: 5 }) }) });
     await m.leggi();
-    // Sei annunci normali e uno urgente, arrivato per ultimo: parte per primo e da solo, gli altri come sempre (cinque da soli, poi il riepilogo).
+    // Sei annunci normali e uno urgente, arrivato per ultimo: parte per primo e da solo, gli altri sei insieme in un messaggio.
     m.vinted.annunci = [{ id: 7, titolo: 'Gloomhaven Jaws of the Lion ITA', prezzo: 35 }, ...Array.from({ length: 6 }, (_, i) => ({ id: 10 + i, titolo: `Gloomhaven numero ${i}`, prezzo: 60 + i }))];
     m.orologio.vai('2026-12-15T10:00:30Z');
     await m.leggi();
@@ -50,8 +50,8 @@ describe('Avvisi urgenti', () => {
     const mandati = m.telegram.chiamate.filter((c) => c.metodo.startsWith('send'));
     assert.match(String(mandati[0]!.corpo.caption ?? mandati[0]!.corpo.text), /^<b>🚨 URGENTE \(1 di 3\)<\/b>\n<b>Gloomhaven Jaws of the Lion ITA<\/b>/);
     assert.deepEqual(m.telegram.pulsanti(mandati[0]!.corpo).map((p) => p.text), ['Apri su Vinted', '👀 Visto', '☆ Salva', 'Non c\'entra']);
-    assert.equal(mandati.length, 7, 'l\'urgente, cinque da soli e un riepilogo');
-    assert.match(String(mandati[6]!.corpo.text), /^<b>Un altro annuncio<\/b>/);
+    assert.equal(mandati.length, 2, 'l\'urgente, e un messaggio per gli altri sei');
+    assert.match(String(mandati[1]!.corpo.text), /^<b>6 annunci nuovi<\/b>/);
     assert.deepEqual(m.telegram.di('pinChatMessage').map((c) => [c.corpo.chat_id, c.corpo.disable_notification]), [['555', true]]);
     const dopo = (await avvisi()).find((r) => r.urgente)!;
     assert.deepEqual([dopo.stato, dopo.volta, dopo.fissato !== null], ['in_attesa', 2, true], 'torna in fila per la seconda volta');

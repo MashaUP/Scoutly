@@ -4,10 +4,12 @@
 import { ACCESSORI, CONTENITORI, ESPANSIONI, LOTTI, MODELLI, RICAMBI, RICHIESTE, RIPRODUZIONI, ROTTI, SCATOLE_VUOTE, VUOTI, eAggiunta, eDestinazione, ePreposizione, famiglia } from './lessico.ts';
 import { euro } from './prezzi.ts';
 import { confrontaParola, contieneEspressione, negata, parolaPrima, parole, radice, senzaArticolo, significative, trovaFrase, tutteLeVolte, type Larghezza } from './testo.ts';
-import { mercatoDi, specPer } from './spec.ts';
+import { chilometri } from './distanza.ts';
+import { equivalenti } from './sinonimi.ts';
+import { mercatoDi, prezzoMassimo, specPer } from './spec.ts';
 import { CONDIZIONI, SOGLIA, type AnnuncioLetto, type Corrispondenza, type Esito, type Fonte, type Giudizio, type Motivo, type Spec } from './tipi.ts';
 
-export const PUNTI = { frase: 60, sparse: 40, descrizione: 40, inParte: 15, variante: 15, categoria: 15, condizione: 10, varianteDiversa: -30, dubbio: -40 } as const;
+export const PUNTI = { frase: 60, sparse: 40, descrizione: 40, inParte: 15, variante: 15, categoria: 15, condizione: 10, varianteDiversa: -30, dubbio: -40, pocoSopra: -15 } as const;
 
 type Posizione = { da: number; a: number };
 /** «descrizione»: il nome è solo nella descrizione. «attesa»: potrebbe esserci, ma la descrizione non è ancora letta. */
@@ -43,9 +45,9 @@ function trovaNome(titolo: string[], nomi: string[], esatta: boolean, l: Larghez
   return migliore;
 }
 
-const trovaVoce = (titolo: string[], voci: string[]): { voce: string; dove: Posizione } | null => {
+const trovaVoce = (titolo: string[], voci: string[], l: Larghezza = {}): { voce: string; dove: Posizione } | null => {
   for (const voce of voci) {
-    const dove = contieneEspressione(titolo, voce);
+    const dove = contieneEspressione(titolo, voce, l);
     if (dove) return { voce, dove };
   }
   return null;
@@ -91,7 +93,7 @@ export function nomiDi(spec: Spec): string[] {
 }
 
 /** Quello che serve per giudicare un annuncio. La descrizione: `undefined` o `null` se non è stata letta. */
-export type DaGiudicare = Pick<AnnuncioLetto, 'titolo' | 'prezzo' | 'prezzoTotale' | 'condizione' | 'valuta'> & { descrizione?: string | null };
+export type DaGiudicare = Pick<AnnuncioLetto, 'titolo' | 'prezzo' | 'prezzoTotale' | 'condizione' | 'valuta'> & { descrizione?: string | null; marca?: string | null; coord?: [number, number] | null };
 
 /**
  * Confronta un annuncio con le regole di una ricerca, già quelle del suo marketplace (`specPer`).
@@ -119,9 +121,12 @@ export function giudica(spec: Spec, annuncio: DaGiudicare): Giudizio {
 
   // 1. L'oggetto
   let nome: Trovato = { livello: 'filtri', nome: '', dove: null };
+  // Gli altri nomi dello stesso oggetto contano solo come frase intera: «PS5» sì, una parola in comune no.
+  const altri = spec.sinonimi && !spec.esatta ? nomi.flatMap((n) => equivalenti(n)) : [];
   if (nomi.length) {
-    const t = nelTitolo ? trovaNome(titolo, nomi, spec.esatta === true, l) : { livello: 'nessuno' as Livello, nome: '', dove: null };
-    const inDescrizione = descrizione === null ? undefined : nomi.find((n) => (spec.esatta ? trovaFrase(descrizione, parole(n)) : contieneEspressione(descrizione, n, l)) !== null);
+    let t = nelTitolo ? trovaNome(titolo, nomi, spec.esatta === true, l) : { livello: 'nessuno' as Livello, nome: '', dove: null };
+    if (nelTitolo && t.livello !== 'frase' && altri.length) { const x = trovaNome(titolo, altri, true, l); if (x.livello === 'frase') t = x; }
+    const inDescrizione = descrizione === null ? undefined : [...nomi, ...altri].find((n) => (spec.esatta ? trovaFrase(descrizione, parole(n)) : contieneEspressione(descrizione, n, l)) !== null);
     if (ambito === 'titolo' || (ambito === 'entrambi' && t.livello !== 'nessuno')) nome = t;
     else if (ambito === 'entrambi') nome = inDescrizione ? { livello: 'descrizione', nome: inDescrizione, dove: null } : { livello: daLeggere ? 'attesa' : 'nessuno', nome: '', dove: null };
     else if (inDescrizione) {
@@ -169,9 +174,32 @@ export function giudica(spec: Spec, annuncio: DaGiudicare): Giudizio {
     else if (daLeggere) attese.push(spec.alternative[0]!);
     else blocchi.push(spec.alternative.length === 1 ? `Manca «${spec.alternative[0]}»` : `Non c'è nessuna tra ${spec.alternative.map((a) => `«${a}»`).join(', ')}`);
   }
+  for (const gruppo of spec.clausole ?? []) {
+    const una = gruppo.find((a) => (nelTitolo && c(titolo, a)) || c(descrizione, a));
+    if (una) ok(`C'è «${una}»`);
+    else if (daLeggere) attese.push(gruppo[0]!);
+    else blocchi.push(gruppo.length === 1 ? `Manca «${gruppo[0]}»` : `Non c'è nessuna tra ${gruppo.map((a) => `«${a}»`).join(', ')}`);
+  }
+  for (const m of spec.marcheEscluse ?? []) {
+    const marca = parole(annuncio.marca ?? '');
+    if (marca.length ? contieneEspressione(marca, m, { radici: false }) : contieneEspressione(titolo, m, { radici: false })) blocchi.push(`È di «${m}», una marca che hai escluso`);
+  }
+  if (spec.distanza) {
+    if (annuncio.coord) {
+      const km = Math.round(chilometri([spec.distanza.lat, spec.distanza.lon], annuncio.coord));
+      if (km > spec.distanza.km) blocchi.push(`È a ${km} km da ${spec.distanza.luogo}, oltre i tuoi ${spec.distanza.km}`);
+      else ok(`È a circa ${km} km da ${spec.distanza.luogo}`);
+    } else if (!spec.distanza.senza) blocchi.push('Non dice dove si trova');
+    else etichette.push('luogo non indicato');
+  }
   if (annuncio.prezzo !== null) {
     const p = euro(annuncio.prezzo, annuncio.valuta);
-    if (spec.prezzoA !== null && annuncio.prezzo > spec.prezzoA) blocchi.push(`Costa ${p}, oltre il tuo massimo di ${euro(spec.prezzoA, annuncio.valuta)}`);
+    const massimo = prezzoMassimo(spec);
+    if (spec.prezzoA !== null && massimo !== null && annuncio.prezzo > spec.prezzoA && annuncio.prezzo <= massimo) {
+      punti += PUNTI.pocoSopra;
+      dubbio(`Costa ${p}, poco sopra il tuo massimo di ${euro(spec.prezzoA, annuncio.valuta)}`);
+      etichette.push('poco sopra il massimo');
+    } else if (spec.prezzoA !== null && annuncio.prezzo > spec.prezzoA) blocchi.push(`Costa ${p}, oltre il tuo massimo di ${euro(spec.prezzoA, annuncio.valuta)}`);
     else if (spec.prezzoDa !== null && annuncio.prezzo < spec.prezzoDa) blocchi.push(`Costa ${p}, sotto il tuo minimo di ${euro(spec.prezzoDa, annuncio.valuta)}`);
     else if (spec.prezzoA !== null) ok(`${p}, entro il tuo massimo di ${euro(spec.prezzoA, annuncio.valuta)}`);
   } else if (spec.prezzoA !== null || spec.prezzoDa !== null) {
@@ -200,13 +228,15 @@ export function giudica(spec: Spec, annuncio: DaGiudicare): Giudizio {
   }
 
   // 5. È l'oggetto intero? Le parole che l'utente cerca non contano come indizi.
-  const mie = new Set([...nomi, spec.variante, ...spec.obbligatorie].flatMap((n) => parole(n)).map(radice));
+  const mie = new Set([...nomi, ...altri, spec.variante, ...spec.obbligatorie, ...(spec.clausole ?? []).flat()].flatMap((n) => parole(n)).map(radice));
+  const senza = new Set(spec.tipiEsclusi ?? []);
   const estranee = (voci: string[]): string[] => voci.filter((v) => !parole(v).every((p) => mie.has(radice(p))));
   const esp = trovaVoce(titolo, estranee(ESPANSIONI));
   if (spec.senzaAccessori) {
     const certo = trovaVoce(titolo, estranee(SCATOLE_VUOTE)) ?? trovaVoce(titolo, estranee(RICAMBI));
     const scatola = trovaVoce(titolo, estranee(CONTENITORI));
-    const vuota = scatola && trovaVoce(titolo, estranee(VUOTI));
+    // Parola per parola: la radice di «video» è «vide», che in francese vuol dire vuoto. «Scheda video con scatola» non è una scatola vuota.
+    const vuota = scatola && trovaVoce(titolo, estranee(VUOTI), { radici: false });
     if (certo) blocchi.push(`Non è l'oggetto intero: «${certo.voce}»`);
     else if (scatola && vuota) blocchi.push(`Non è l'oggetto intero: «${scatola.voce}» «${vuota.voce}»`);
     else if (nome.livello !== 'filtri') {
@@ -230,12 +260,17 @@ export function giudica(spec: Spec, annuncio: DaGiudicare): Giudizio {
     if (spec.senzaEspansioni && !insieme) blocchi.push(`È un'espansione: «${esp.voce}»`);
   }
   const copia = trovaVoce(titolo, estranee(RIPRODUZIONI));
-  if (copia) { punti += PUNTI.dubbio; dubbio(`Forse non è originale: «${copia.voce}»`); etichette.push('forse non originale'); }
-  if (trovaVoce(titolo, estranee(LOTTI))) etichette.push('lotto');
+  if (copia && senza.has('copie')) blocchi.push(`È una copia: «${copia.voce}»`);
+  else if (copia) { punti += PUNTI.dubbio; dubbio(`Forse non è originale: «${copia.voce}»`); etichette.push('forse non originale'); }
+  const lotto = trovaVoce(titolo, estranee(LOTTI));
+  if (lotto && senza.has('lotti')) blocchi.push(`È un lotto: «${lotto.voce}»`);
+  else if (lotto) etichette.push('lotto');
   const modello = nome.livello === 'frase' || nome.livello === 'sparse' ? altroModello(titolo, annuncio.titolo, nome.nome, nome.dove, mie) : null;
-  if (modello) { punti += PUNTI.dubbio; dubbio(modello); etichette.push('altro modello'); }
-  const rotto = spec.senzaAccessori ? trovaVoce(titolo, estranee(ROTTI)) : null;
-  if (rotto) { punti += PUNTI.dubbio; dubbio(`Forse non è integro: «${rotto.voce}»`); etichette.push('forse rotto'); }
+  if (modello && senza.has('modelli')) blocchi.push(modello);
+  else if (modello) { punti += PUNTI.dubbio; dubbio(modello); etichette.push('altro modello'); }
+  const rotto = spec.senzaAccessori || senza.has('rotti') ? trovaVoce(titolo, estranee(ROTTI)) : null;
+  if (rotto && senza.has('rotti') && !negata(titolo, rotto.dove)) blocchi.push(`Non è integro: «${rotto.voce}»`);
+  else if (rotto) { punti += PUNTI.dubbio; dubbio(`Forse non è integro: «${rotto.voce}»`); etichette.push('forse rotto'); }
 
   punti = Math.max(0, Math.min(100, punti));
 

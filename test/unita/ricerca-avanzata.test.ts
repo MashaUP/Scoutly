@@ -145,7 +145,10 @@ describe('schema della ricerca', () => {
   it('una ricerca della 0.2.0 si legge uguale, con i valori nuovi di serie', () => {
     const s = aggiornaSpec(vecchia);
     assert.equal(s.schema, 2);
-    assert.deepEqual({ ...s, schema: 1, alternative: undefined, esatta: undefined, tolleranza: undefined, varianti: undefined, ambito: undefined, mercati: undefined, urgenza: undefined },
+    // I campi della 0.7.0: vuoti o spenti, così una ricerca di prima non cambia da sola.
+    const { clausole, marcheEscluse, tipiEsclusi, sinonimi, prezzoFlessibile, distanza, ...resto } = s;
+    assert.deepEqual([clausole, marcheEscluse, tipiEsclusi, sinonimi, prezzoFlessibile, distanza], [[], [], [], false, 0, null]);
+    assert.deepEqual({ ...resto, schema: 1, alternative: undefined, esatta: undefined, tolleranza: undefined, varianti: undefined, ambito: undefined, mercati: undefined, urgenza: undefined },
       { ...vecchia, alternative: undefined, esatta: undefined, tolleranza: undefined, varianti: undefined, ambito: undefined, mercati: undefined, urgenza: undefined });
     assert.deepEqual([s.alternative, s.esatta, s.tolleranza, s.varianti, s.ambito, s.mercati], [[], false, true, true, 'titolo', {}]);
     assert.deepEqual(s.urgenza, URGENZA_DI_SERIE, 'le ricerche di prima della 0.6.0 hanno l\'urgenza spenta');

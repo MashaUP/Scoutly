@@ -260,7 +260,7 @@ describe('HTTP', () => {
       const { biscotto } = await entra();
       const r = await chiama(biscotto, 'GET', '/api/io/esporta');
       assert.match(r.r.headers.get('content-disposition')!, /scoutly-dati\.json/);
-      assert.deepEqual([r.j.formato, r.j.schema, (r.j.ricerche as []).length, (r.j.trovati as []).length, (r.j.utente as { email: string }).email], ['scoutly-dati', 2, 1, 70, 'elena@prova.it']);
+      assert.deepEqual([r.j.formato, r.j.schema, (r.j.ricerche as []).length, (r.j.trovati as []).length, (r.j.utente as { email: string }).email], ['scoutly-dati', 3, 1, 70, 'elena@prova.it']);
       assert.doesNotMatch(JSON.stringify(r.j), /segreti|impronta|google_sub|indirizzo_subito/);
     });
 

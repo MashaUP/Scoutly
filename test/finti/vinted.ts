@@ -121,6 +121,8 @@ export type Comportamento = 'normale' | '403' | '429' | 'verifica' | 'cambiata' 
 export class VintedFinto {
   annunci: AnnuncioFinto[] = [];
   comportamento: Comportamento = 'normale';
+  /** Il Retry-After della risposta 429, in secondi. */
+  riprovaDopo = '3600';
   robots = ROBOTS_VERO;
   /** Una riga per pagina chiesta: serve a contare le letture e a controllare il ritmo. */
   richieste: { quando: number; metodo: string; percorso: string; parametri: URLSearchParams; agente: string; biscotti: string | undefined }[] = [];
@@ -166,7 +168,7 @@ export class VintedFinto {
     if (u.pathname !== '/catalog' && !annuncio) return manda(404, 'no');
     switch (this.comportamento) {
       case '403': return manda(403, '<html><title>Forbidden</title></html>');
-      case '429': return manda(429, 'Too many requests', { 'retry-after': '3600' });
+      case '429': return manda(429, 'Too many requests', { 'retry-after': this.riprovaDopo });
       case 'verifica': return manda(403, '<html><title>Just a moment...</title><script src="https://challenges.cloudflare.com/x.js"></script></html>', { 'cf-mitigated': 'challenge' });
       case 'cambiata': return manda(200, '<!DOCTYPE html><html><head><title>Vinted</title></head><body><main>Una pagina tutta nuova</main></body></html>');
       case 'errore500': return manda(502, 'bad gateway');

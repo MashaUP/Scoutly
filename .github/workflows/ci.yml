@@ -17,7 +17,7 @@ concurrency:
 jobs:
   prove:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     services:
       postgres:
         image: postgres:17-alpine
@@ -32,7 +32,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - name: Controlli, lint, tipi, unità, integrazione
+      - name: Dipendenze con problemi noti
+        run: npm audit --omit=dev --audit-level=high || echo "::warning::npm audit segnala una dipendenza da aggiornare"
+      - name: Controlli, lint, tipi, traduzioni, unità, integrazione
         run: npm test
       - name: Le stesse prove di integrazione su PostgreSQL
         run: npm run integrazione

@@ -7,6 +7,7 @@ import { centesimi } from '../../condiviso/prezzi.ts';
 import { leggiLinkVinted, type RichiestaVinted } from '../../condiviso/vinted-url.ts';
 import { SITO_FONTE, type AnnuncioLetto, type Disponibilita } from '../../condiviso/tipi.ts';
 import { ErroreFonte } from './errori.ts';
+import { nomeEFoto } from './jsonld.ts';
 
 const PAGINA_MASSIMA = 16 * 1024 * 1024;
 
@@ -329,7 +330,7 @@ export async function leggiRicerca(indirizzo: string, l: Lettore, conCategorie =
 
 // ── Pagina di un singolo annuncio ───────────────────────────────────────────────────────────────────────────
 
-export type DettaglioVinted = { descrizione: string | null; disponibilita: Disponibilita | null; prezzo: number | null; valuta: string | null };
+export type DettaglioVinted = { descrizione: string | null; disponibilita: Disponibilita | null; prezzo: number | null; valuta: string | null; titolo?: string | null; foto?: string | null };
 
 /**
  * La pagina di un annuncio, misurata il 18/12/2026: un blocco JSON-LD «Product» con descrizione e offerta
@@ -370,6 +371,7 @@ export function leggiPaginaAnnuncio(html: string, id: string): DettaglioVinted {
     descrizione: descrizione || null, disponibilita,
     prezzo: Number.isFinite(prezzo) && prezzo >= 0 ? Math.round(prezzo * 100) : null,
     valuta: typeof offerta?.priceCurrency === 'string' ? offerta.priceCurrency.slice(0, 3) : null,
+    ...nomeEFoto(p),
   };
 }
 

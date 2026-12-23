@@ -15,6 +15,8 @@ COPY package.json version.json links.json ./
 COPY src/server ./src/server
 COPY src/condiviso ./src/condiviso
 COPY migrazioni ./migrazioni
+# Il volume delle copie nasce di «node»: il processo non è mai root.
+RUN mkdir /copie && chown node:node /copie
 USER node
 EXPOSE 3100
 CMD ["node", "src/server/avvio.ts"]

@@ -3,6 +3,7 @@
 import { useCallback, useId, useState, type KeyboardEvent, type ReactNode, type RefCallback } from 'react';
 import { giornoCorto, giornoIntero, giornoMese } from '../date.ts';
 import type { Giorno } from '../tipi.ts';
+import { numero, ric, tx } from '../lingua.ts';
 
 /**
  * La larghezza vera dell'elemento, così il testo dei grafici non si deforma mai, e la scala: chi usa caratteri più grandi
@@ -59,7 +60,7 @@ function Cornice({ dati, altezza, nome, riassunto, larghezza, scala, rif, scelto
   const passo = (larghezza - MARGINE.sin - MARGINE.des) / dati.length;
   const x = scelto === null ? 0 : MARGINE.sin + passo * (scelto + 0.5);
   return (
-    <div className="grafico" ref={rif} style={{ height: altezza * scala }} tabIndex={0} role="group" aria-label={`${nome}. ${riassunto}. Frecce per scorrere i giorni.`} onKeyDown={tasto} onBlur={() => scegli(null)}
+    <div className="grafico" ref={rif} style={{ height: altezza * scala }} tabIndex={0} role="group" aria-label={tx('{0}. {1}. Frecce per scorrere i giorni.', nome, riassunto)} onKeyDown={tasto} onBlur={() => scegli(null)}
       onPointerMove={(e) => scegli(tocca((e.clientX - e.currentTarget.getBoundingClientRect().left) / scala))} onPointerLeave={() => scegli(null)}>
       <svg width={larghezza * scala} height={altezza * scala} viewBox={`0 0 ${larghezza} ${altezza}`} aria-hidden="true">{children}</svg>
       {scelto !== null && dati[scelto] && <div className="fumetto" role="status" style={{ left: Math.min(larghezza - 76, Math.max(76, x)) * scala }}>{fumetto(dati[scelto])}</div>}
@@ -74,7 +75,7 @@ function etichette(dati: Giorno[], larghezza: number): { i: number; testo: strin
   return dati.flatMap((g, i) => ((dati.length - 1 - i) % ogni === 0 ? [{ i, testo: corti ? giornoCorto(g.giorno) : giornoMese(g.giorno) }] : []));
 }
 
-const Asse = ({ t, y, larghezza }: { t: number[]; y: (n: number) => number; larghezza: number }) => <>{t.map((n) => <g key={n}><line x1={MARGINE.sin} x2={larghezza - MARGINE.des} y1={y(n)} y2={y(n)} className="griglia" /><text x={MARGINE.sin - 8} y={y(n) + 4} textAnchor="end" className="asse">{n.toLocaleString('it-IT')}</text></g>)}</>;
+const Asse = ({ t, y, larghezza }: { t: number[]; y: (n: number) => number; larghezza: number }) => <>{t.map((n) => <g key={n}><line x1={MARGINE.sin} x2={larghezza - MARGINE.des} y1={y(n)} y2={y(n)} className="griglia" /><text x={MARGINE.sin - 8} y={y(n) + 4} textAnchor="end" className="asse">{numero(n)}</text></g>)}</>;
 
 /** L'andamento degli annunci giusti, un punto al giorno. */
 export function Andamento({ dati, altezza = 220 }: { dati: Giorno[]; altezza?: number }) {
@@ -91,7 +92,7 @@ export function Andamento({ dati, altezza = 220 }: { dati: Giorno[]; altezza?: n
   const totale = dati.reduce((s, g) => s + g.trovati, 0);
   const radi = dati.length <= 14;
   return (
-    <Cornice dati={dati} altezza={altezza} larghezza={w} scala={scala} rif={rif} scelto={scelto} scegli={scegli} nome="Annunci trovati per giorno" riassunto={`${totale} in ${dati.length} giorni`}
+    <Cornice dati={dati} altezza={altezza} larghezza={w} scala={scala} rif={rif} scelto={scelto} scegli={scegli} nome={tx('Annunci trovati per giorno')} riassunto={tx('{0} in {1} giorni', totale, dati.length)}
       tocca={(px) => Math.min(dati.length - 1, Math.max(0, Math.floor((px - MARGINE.sin) / passo)))} fumetto={(g) => <><strong>{g.trovati} {g.trovati === 1 ? 'annuncio' : 'annunci'}</strong><span>{giornoIntero(g.giorno)}</span></>}>
       <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#5636e5" stopOpacity=".2" /><stop offset="1" stopColor="#5636e5" stopOpacity=".02" /></linearGradient></defs>
       <Asse t={t} y={y} larghezza={w} />
@@ -122,9 +123,9 @@ export function Colonne({ dati, altezza = 240 }: { dati: Giorno[]; altezza?: num
   const [tr, du] = [dati.reduce((s, g) => s + g.trovati, 0), dati.reduce((s, g) => s + g.dubbi, 0)];
   return (
     <>
-      <ul className="legenda"><li><i className="serie-1" />Giusti</li><li><i className="serie-2" />Da controllare</li></ul>
-      <Cornice dati={dati} altezza={altezza} larghezza={w} scala={scala} rif={rif} scelto={scelto} scegli={scegli} nome="Annunci per giorno" riassunto={`${tr} giusti e ${du} da controllare in ${dati.length} giorni`}
-        tocca={(px) => Math.min(dati.length - 1, Math.max(0, Math.floor((px - MARGINE.sin) / passo)))} fumetto={(g) => <><strong>{g.trovati} giusti</strong><span>{g.dubbi} da controllare</span><span>{giornoIntero(g.giorno)}</span></>}>
+      <ul className="legenda"><li>{ric('<0/>Giusti', <i className="serie-1" />)}</li><li>{ric('<0/>Da controllare', <i className="serie-2" />)}</li></ul>
+      <Cornice dati={dati} altezza={altezza} larghezza={w} scala={scala} rif={rif} scelto={scelto} scegli={scegli} nome={tx('Annunci per giorno')} riassunto={tx('{0} giusti e {1} da controllare in {2} giorni', tr, du, dati.length)}
+        tocca={(px) => Math.min(dati.length - 1, Math.max(0, Math.floor((px - MARGINE.sin) / passo)))} fumetto={(g) => <><strong>{ric('{0} giusti', g.trovati)}</strong><span>{ric('{0} da controllare', g.dubbi)}</span><span>{giornoIntero(g.giorno)}</span></>}>
         <Asse t={t} y={y} larghezza={w} />
         {etichette(dati, w).map((e) => <text key={e.i} x={x(e.i)} y={altezza - 8} textAnchor="middle" className="asse">{e.testo}</text>)}
         {scelto !== null && <rect x={x(scelto) - passo / 2} y={MARGINE.su} width={passo} height={alto} className="colonna-scelta" />}
@@ -143,8 +144,8 @@ export function Colonne({ dati, altezza = 240 }: { dati: Giorno[]; altezza?: num
 export function TabellaGiorni({ dati }: { dati: Giorno[] }) {
   return (
     <details className="numeri">
-      <summary>Vedi i numeri</summary>
-      <table><thead><tr><th scope="col">Giorno</th><th scope="col">Giusti</th><th scope="col">Da controllare</th></tr></thead>
+      <summary>{tx('Vedi i numeri')}</summary>
+      <table><thead><tr><th scope="col">{tx('Giorno')}</th><th scope="col">{tx('Giusti')}</th><th scope="col">{tx('Da controllare')}</th></tr></thead>
         <tbody>{[...dati].reverse().map((g) => <tr key={g.giorno}><th scope="row">{giornoIntero(g.giorno)}</th><td>{g.trovati}</td><td>{g.dubbi}</td></tr>)}</tbody></table>
     </details>
   );

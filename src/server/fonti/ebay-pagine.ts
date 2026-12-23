@@ -8,6 +8,7 @@ import { SITO_FONTE, type AnnuncioLetto, type Disponibilita } from '../../condiv
 import { testoDaHtml, type DettaglioEbay, type PaginaEbay } from './ebay.ts';
 import { ErroreFonte } from './errori.ts';
 import { scarica, senzaEntita, type Lettore } from './vinted.ts';
+import { nomeEFoto } from './jsonld.ts';
 
 const testo = (html: string): string => senzaEntita(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 
@@ -99,11 +100,11 @@ export async function leggiRicercaEbay(api: string, l: Lettore): Promise<PaginaE
   return p;
 }
 
-export type PaginaOggetto = { disponibilita: Disponibilita; prezzo: number | null; valuta: string | null; descrizione: string | null };
+export type PaginaOggetto = { disponibilita: Disponibilita; prezzo: number | null; valuta: string | null; descrizione: string | null; titolo?: string | null; foto?: string | null };
 
 /** La pagina di un annuncio: disponibilità e prezzo dal JSON-LD `Product`, l'indirizzo della descrizione dall'iframe. */
 type Offerta = { availability?: unknown; price?: unknown; priceCurrency?: unknown };
-type Prodotto = { '@type'?: unknown; offers?: Offerta | Offerta[] };
+type Prodotto = { '@type'?: unknown; name?: unknown; image?: unknown; offers?: Offerta | Offerta[] };
 
 export function leggiOggettoEbay(html: string): PaginaOggetto & { indirizzoDescrizione: string | null } {
   let prodotto: Prodotto | null = null;
@@ -124,7 +125,7 @@ export function leggiOggettoEbay(html: string): PaginaOggetto & { indirizzoDescr
     disponibilita: finito || !disponibile ? 'chiuso' : 'disponibile',
     prezzo: Number.isFinite(prezzo) && prezzo >= 0 ? Math.round(prezzo * 100) : null,
     valuta: typeof offerta?.priceCurrency === 'string' ? offerta.priceCurrency.slice(0, 3) : null,
-    descrizione: null,
+    descrizione: null, ...(prodotto ? nomeEFoto(prodotto) : {}),
     indirizzoDescrizione: iframe ? senzaEntita(iframe) : null,
   };
 }
@@ -153,5 +154,5 @@ export async function leggiAnnuncioEbaySito(id: string, l: Lettore, conDescrizio
     const d = await scarica(o.indirizzoDescrizione, l);
     if (d.stato === 200) descrizione = descrizioneEbay(d.testo);
   }
-  return { descrizione, disponibilita: o.disponibilita, prezzo: o.prezzo, valuta: o.valuta };
+  return { descrizione, disponibilita: o.disponibilita, prezzo: o.prezzo, valuta: o.valuta, titolo: o.titolo ?? null, foto: o.foto ?? null };
 }

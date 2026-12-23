@@ -1,22 +1,26 @@
-// Esportazione degli annunci trovati: CSV (separatore «;», come lo apre Excel in italiano) ed Excel (.xlsx) scritto a mano,
-// senza dipendenze: un foglio, stringhe in linea, numeri e date veri. eBay non c'è: la sua licenza vieta di esportarne i dati.
+// Esportazione degli annunci trovati: CSV (separatore «;», come lo apre Excel in italiano), JSON ed Excel (.xlsx) scritto a mano,
+// senza dipendenze: un foglio, stringhe in linea, numeri e date veri. Intestazioni e stati nella lingua di chi esporta. eBay non c'è: la sua licenza vieta di esportarne i dati.
 
 import { crc32, deflateRawSync } from 'node:zlib';
+import type { Traduttore } from '../../condiviso/lingua.ts';
 import { oraLocale } from '../../condiviso/orari.ts';
 import { NOME_FONTE, NOME_PRIORITA, type Fonte, type Priorita } from '../../condiviso/tipi.ts';
+import { parla } from '../lingua.ts';
 import type { Trovato } from './dati.ts';
 
-const NOME_STATO = { nuovo: 'Nuovo', visto: 'Già visto', preferito: 'Preferito', ignorato: 'Ignorato', acquistato: 'Acquistato' } as const;
+const NOME_STATO = { nuovo: 'Nuovo', visto: 'Già visto', preferito: 'Nella watchlist', ignorato: 'Scartato', acquistato: 'Acquistato' } as const;
+const NOME_PASSO = { da_valutare: 'Da valutare', contattato: 'Contattato' } as const;
 
 type Cella = string | number | Date | null;
-export const INTESTAZIONI = ['Titolo', 'Prezzo', 'Valuta', 'Marketplace', 'Ricerca', 'Stato', 'Priorità', 'Trovato il', 'Pubblicato il', 'Condizione', 'Luogo', 'Etichette', 'Link'] as const;
+export const INTESTAZIONI = ['Titolo', 'Prezzo', 'Valuta', 'Marketplace', 'Ricerca', 'Stato', 'Priorità', 'Trovato il', 'Pubblicato il', 'Condizione', 'Luogo', 'Etichette', 'Nota', 'Link'] as const;
+const ITALIANO = parla('it');
 
-export function righeDa(voci: Trovato[]): Cella[][] {
+export function righeDa(voci: Trovato[], T: Traduttore = ITALIANO): Cella[][] {
   return voci.map((t) => [
     t.titolo, t.prezzo === null ? null : t.prezzo / 100, t.valuta, NOME_FONTE[t.fonte as Fonte] ?? t.fonte, t.ricerche.map((r) => r.titolo).join(', '),
-    t.disponibilita === 'chiuso' || t.disponibilita === 'rimosso' ? 'Non più disponibile' : NOME_STATO[t.stato],
-    t.priorita ? NOME_PRIORITA[t.priorita as Priorita] : '', new Date(t.trovatoIl), t.pubblicatoIl ? new Date(t.pubblicatoIl) : null,
-    t.condizione ?? '', t.luogo ?? '', t.tag.join(', '), t.url,
+    T.tr(t.disponibilita === 'chiuso' || t.disponibilita === 'rimosso' ? 'Non più disponibile' : t.passo ? NOME_PASSO[t.passo] : NOME_STATO[t.stato]),
+    t.priorita ? T.tr(NOME_PRIORITA[t.priorita as Priorita]) : '', new Date(t.trovatoIl), t.pubblicatoIl ? new Date(t.pubblicatoIl) : null,
+    T.tr(t.condizione), t.luogo ?? '', t.tag.join(', '), t.nota ?? '', t.url,
   ]);
 }
 
@@ -29,7 +33,7 @@ const quando = (d: Date, fuso: string): string => {
 /** Contro le formule nascoste: una cella di testo non deve iniziare con = + - @ (CSV injection). */
 const innocuo = (s: string): string => (/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
 
-export function csv(righe: Cella[][], fuso: string): string {
+export function csv(righe: Cella[][], fuso: string, T: Traduttore = ITALIANO): string {
   const cella = (v: Cella): string => {
     if (v === null) return '';
     if (typeof v === 'number') return v.toFixed(2).replace('.', ',');
@@ -37,7 +41,7 @@ export function csv(righe: Cella[][], fuso: string): string {
     return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   // Il BOM fa capire a Excel che il file è UTF-8.
-  return `\uFEFF${[INTESTAZIONI as readonly string[], ...righe].map((r) => r.map(cella).join(';')).join('\r\n')}\r\n`;
+  return `\uFEFF${[INTESTAZIONI.map((i) => T.tr(i)), ...righe].map((r) => r.map(cella).join(';')).join('\r\n')}\r\n`;
 }
 
 // ── .xlsx ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -51,7 +55,7 @@ const seriale = (d: Date, fuso: string): number => {
   return (Date.UTC(l.anno, l.mese - 1, l.giorno, l.ora, l.minuto) - Date.UTC(1899, 11, 30)) / 86_400_000;
 };
 
-function foglio(righe: Cella[][], fuso: string): string {
+function foglio(righe: Cella[][], fuso: string, T: Traduttore): string {
   const riga = (r: Cella[], n: number, testa: boolean): string => `<row r="${n}">${r.map((v, i) => {
     const ref = `${colonna(i)}${n}`;
     if (v === null) return '';
@@ -59,11 +63,11 @@ function foglio(righe: Cella[][], fuso: string): string {
     if (v instanceof Date) return `<c r="${ref}" s="2"><v>${seriale(v, fuso)}</v></c>`;
     return `<c r="${ref}" t="inlineStr"${testa ? ' s="3"' : ''}><is><t xml:space="preserve">${xml(v)}</t></is></c>`;
   }).join('')}</row>`;
-  const larghezze = [60, 10, 8, 12, 28, 18, 22, 17, 17, 20, 20, 24, 60];
+  const larghezze = [60, 10, 8, 12, 28, 18, 22, 17, 17, 20, 20, 24, 40, 60];
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
 <cols>${larghezze.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>
-<sheetData>${[riga([...INTESTAZIONI], 1, true), ...righe.map((r, i) => riga(r, i + 2, false))].join('')}</sheetData>
+<sheetData>${[riga(INTESTAZIONI.map((i) => T.tr(i)), 1, true), ...righe.map((r, i) => riga(r, i + 2, false))].join('')}</sheetData>
 <autoFilter ref="A1:${colonna(INTESTAZIONI.length - 1)}${righe.length + 1}"/></worksheet>`;
 }
 
@@ -76,7 +80,7 @@ const FILE_FISSI: Record<string, string> = {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
   'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Annunci" sheetId="1" r:id="rId1"/></sheets>
-<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Annunci!$A$1:$M$1</definedName></definedNames></workbook>`,
+<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Annunci!$A$1:$N$1</definedName></definedNames></workbook>`,
   'xl/_rels/workbook.xml.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
 <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
@@ -117,6 +121,15 @@ export function zip(file: [string, Buffer][], data = new Date()): Buffer {
   return Buffer.concat([...locali, ...centrali, fine]);
 }
 
-export function xlsx(righe: Cella[][], fuso: string, data = new Date()): Buffer {
-  return zip([...Object.entries(FILE_FISSI).map(([n, t]): [string, Buffer] => [n, Buffer.from(t, 'utf8')]), ['xl/worksheets/sheet1.xml', Buffer.from(foglio(righe, fuso), 'utf8')]], data);
+export function xlsx(righe: Cella[][], fuso: string, data = new Date(), T: Traduttore = ITALIANO): Buffer {
+  return zip([...Object.entries(FILE_FISSI).map(([n, t]): [string, Buffer] => [n, Buffer.from(t, 'utf8')]), ['xl/worksheets/sheet1.xml', Buffer.from(foglio(righe, fuso, T), 'utf8')]], data);
 }
+
+/** Per chi li vuole usare in un altro programma: importi in centesimi, date in UTC. */
+export const json = (voci: Trovato[], quando: Date): string => JSON.stringify({
+  formato: 'scoutly-annunci', schema: 1, quando: quando.toISOString(),
+  voci: voci.map((t) => ({
+    titolo: t.titolo, url: t.url, marketplace: t.fonte, prezzoCentesimi: t.prezzo, valuta: t.valuta, ricerche: t.ricerche.map((r) => r.titolo), stato: t.passo ?? t.stato, disponibilita: t.disponibilita, priorita: t.priorita,
+    trovatoIl: new Date(t.trovatoIl).toISOString(), pubblicatoIl: t.pubblicatoIl ? new Date(t.pubblicatoIl).toISOString() : null, condizione: t.condizione, luogo: t.luogo, etichette: t.tag, nota: t.nota,
+  })),
+}, null, 2);

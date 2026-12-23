@@ -85,6 +85,12 @@ export type Urgenza = {
   ogniMin: number;
 };
 
+export type Distanza = { luogo: string; lat: number; lon: number; km: number; senza: boolean };
+/** Tipi di annuncio che si possono lasciare fuori con un tocco. */
+export type TipoAnnuncio = 'lotti' | 'copie' | 'rotti' | 'modelli';
+export const TIPI_ANNUNCIO: readonly TipoAnnuncio[] = ['lotti', 'copie', 'rotti', 'modelli'];
+export const NOME_TIPO: Record<TipoAnnuncio, string> = { lotti: 'Lotti e blocchi', copie: 'Copie e stampe 3D', rotti: 'Rotti o da riparare', modelli: 'Altri modelli (Pro, Max, Mini…)' };
+
 /** Cosa cerca una persona. È il contenuto di `ricerche.spec`. Lo schema 1 (fino alla 0.2.0) si legge con `aggiornaSpec`. */
 export type Spec = {
   schema: 2;
@@ -97,18 +103,30 @@ export type Spec = {
   obbligatorie: string[];
   /** OR: basta una. */
   alternative: string[];
+  /** AND di OR: di ogni riga deve esserci almeno una voce. «… AND (OLED OR versione bianca)» → [['OLED', 'versione bianca']]. Dalla 0.7.0. */
+  clausole: string[][];
   /** NOT: nessuna. */
   escluse: string[];
+  /** Marche che non interessano: si guarda il campo marca, se il marketplace lo dà, e il titolo. */
+  marcheEscluse: string[];
+  /** Tipi di annuncio da lasciare fuori, riconosciuti dalle parole del titolo. */
+  tipiEsclusi: TipoAnnuncio[];
   /** Il nome solo come frase esatta, parola per parola. */
   esatta: boolean;
   /** Accetta piccoli errori di battitura nel nome. */
   tolleranza: boolean;
   /** Singolare e plurale, e le traduzioni note delle parole obbligatorie, alternative ed escluse. */
   varianti: boolean;
+  /** Anche gli altri nomi dello stesso oggetto: «PS5» per «PlayStation 5». Spento nelle ricerche di prima della 0.7.0. */
+  sinonimi: boolean;
   ambito: Ambito;
   /** Centesimi. */
   prezzoDa: number | null;
   prezzoA: number | null;
+  /** Quanto si può sforare il massimo, in percentuale: gli annunci poco sopra arrivano lo stesso, e lo dicono. */
+  prezzoFlessibile: number;
+  /** Solo entro tanti chilometri da un luogo. `senza`: tieni anche gli annunci che non dicono dove sono. */
+  distanza: Distanza | null;
   /** Numeri delle condizioni accettate; vuoto = tutte. */
   condizioni: number[];
   /** Categoria di Vinted. */
@@ -125,8 +143,8 @@ export type Spec = {
 };
 
 export const SPEC_VUOTA: Spec = {
-  schema: 2, nome: '', altriNomi: [], variante: '', obbligatorie: [], alternative: [], escluse: [], esatta: false, tolleranza: true, varianti: true, ambito: 'titolo',
-  prezzoDa: null, prezzoA: null, condizioni: [], categoria: null,
+  schema: 2, nome: '', altriNomi: [], variante: '', obbligatorie: [], alternative: [], clausole: [], escluse: [], marcheEscluse: [], tipiEsclusi: [], esatta: false, tolleranza: true, varianti: true, sinonimi: true, ambito: 'titolo',
+  prezzoDa: null, prezzoA: null, prezzoFlessibile: 0, distanza: null, condizioni: [], categoria: null,
   senzaAccessori: true, senzaEspansioni: false, modo: 'equilibrato', fonti: ['vinted'], link: null, mercati: {},
   urgenza: { attiva: false, sempre: true, parole: [], prezzoSotto: null, prezzoBasso: false, tutte: true, volte: 3, ogniMin: 5 },
 };
@@ -148,6 +166,8 @@ export type AnnuncioLetto = {
   descrizione?: string | null;
   pubblicatoIl?: string | null;
   luogo?: string | null;
+  /** Latitudine e longitudine del luogo, aggiunte dal server quando una ricerca ha una distanza. */
+  coord?: [number, number] | null;
   /** eBay: asta o prezzo fisso. */
   vendita?: 'asta' | 'subito' | null;
 };
@@ -178,16 +198,19 @@ export function priorita(g: { esito: Esito; punti: number }): Priorita | null {
   return g.punti >= SOGLIA.equilibrato ? 'media' : 'bassa';
 }
 
-export type TipoCanale = 'email' | 'telegram' | 'gruppo' | 'browser';
+export type TipoCanale = 'email' | 'telegram' | 'gruppo' | 'browser' | 'whatsapp';
 export type StatoCanale = 'da_confermare' | 'attivo' | 'rifiutato' | 'guasto';
 export type StatoFonte = 'attiva' | 'pausa' | 'ferma' | 'manuale' | 'spenta';
 
 /** Lo stato di un marketplace come lo vede chi usa Scoutly. */
-export type StatoMercato = 'attivo' | 'in_pausa' | 'in_esecuzione' | 'non_disponibile' | 'errore' | 'autenticazione' | 'non_configurato' | 'solo_link';
+export type StatoMercato = 'attivo' | 'in_pausa' | 'in_esecuzione' | 'non_disponibile' | 'errore' | 'autenticazione' | 'non_configurato' | 'solo_link' | 'spento';
 export const NOME_STATO_MERCATO: Record<StatoMercato, string> = {
   attivo: 'Attivo', in_pausa: 'In pausa', in_esecuzione: 'Sta controllando', non_disponibile: 'Temporaneamente non disponibile',
-  errore: 'Errore di connessione', autenticazione: 'Accesso da rifare', non_configurato: 'Non configurato', solo_link: 'Solo link',
+  errore: 'Errore di connessione', autenticazione: 'Accesso da rifare', non_configurato: 'Non configurato', solo_link: 'Solo link', spento: 'Spento da chi gestisce',
 };
+/** Il collegamento, a parte lo stato: serve un account? È collegato? */
+export type Connessione = 'non_serve' | 'collegato' | 'da_collegare' | 'da_rifare' | 'da_configurare';
+export const NOME_CONNESSIONE: Record<Connessione, string> = { non_serve: 'Non serve un account', collegato: 'Collegato', da_collegare: 'Da collegare', da_rifare: 'Accesso scaduto', da_configurare: 'Da configurare' };
 
 /** Stato di un annuncio per chi l'ha trovato. */
 export type StatoAnnuncio = 'nuovo' | 'visto' | 'preferito' | 'ignorato' | 'acquistato';

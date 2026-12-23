@@ -3,7 +3,7 @@
 
 import { intervalloValido } from './orari.ts';
 import { elenco } from './testo.ts';
-import { CON_DESCRIZIONE, CONDIZIONI, FONTI, type Ambito, type Fonte, type Mercato, type Modo, type Spec, type Urgenza } from './tipi.ts';
+import { CON_DESCRIZIONE, CONDIZIONI, FONTI, TIPI_ANNUNCIO, type Ambito, type Distanza, type Fonte, type Mercato, type Modo, type Spec, type Urgenza } from './tipi.ts';
 
 const AMBITI: readonly Ambito[] = ['titolo', 'descrizione', 'entrambi'];
 export const eAmbito = (v: unknown): v is Ambito => AMBITI.includes(v as Ambito);
@@ -13,6 +13,16 @@ const intero = (v: unknown, massimo: number): number | null => (Number.isInteger
 export const prezzoValido = (v: unknown): number | null => intero(v, 99_999_900);
 const testo = (v: unknown, massimo: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, massimo) : '');
 const voci = (v: unknown, n: number): string[] => elenco(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 80)) : [], n);
+
+export const LIMITI = { clausole: 5, vociClausola: 10, flessibile: 50, km: [1, 1000] } as const;
+/** Una distanza ha senso solo con un luogo vero e un raggio. */
+export function pulisciDistanza(v: unknown): Distanza | null {
+  const d = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const n = (x: unknown, da: number, a: number): number | null => (typeof x === 'number' && Number.isFinite(x) && x >= da && x <= a ? x : null);
+  const lat = n(d.lat, -90, 90); const lon = n(d.lon, -180, 180); const km = n(d.km, ...LIMITI.km);
+  const luogo = testo(d.luogo, 80);
+  return luogo && lat !== null && lon !== null && km !== null ? { luogo, lat, lon, km: Math.round(km), senza: d.senza !== false } : null;
+}
 
 /** Le regole di un marketplace: solo i campi noti, con valori sensati. Un campo che manca resta «come la ricerca». */
 export function pulisciMercato(grezzo: unknown, fonte: Fonte): Mercato {
@@ -80,13 +90,20 @@ export function aggiornaSpec(grezza: unknown): Spec {
     variante: testo(g.variante, 60),
     obbligatorie: voci(g.obbligatorie, 10),
     alternative: voci(g.alternative, 10),
+    clausole: (Array.isArray(g.clausole) ? g.clausole : []).map((c) => voci(c, LIMITI.vociClausola)).filter((c) => c.length).slice(0, LIMITI.clausole),
     escluse: voci(g.escluse, 40),
+    marcheEscluse: voci(g.marcheEscluse, 20),
+    tipiEsclusi: TIPI_ANNUNCIO.filter((t) => Array.isArray(g.tipiEsclusi) && (g.tipiEsclusi as unknown[]).includes(t)),
     esatta: g.esatta === true,
     tolleranza: g.tolleranza !== false,
     varianti: g.varianti !== false,
+    // Una ricerca di prima non cambia da sola: i nomi equivalenti li accende la persona.
+    sinonimi: g.sinonimi === true,
     ambito: eAmbito(g.ambito) ? g.ambito : 'titolo',
     prezzoDa: prezzoValido(g.prezzoDa),
     prezzoA: prezzoValido(g.prezzoA),
+    prezzoFlessibile: Math.round(Math.min(LIMITI.flessibile, Math.max(0, typeof g.prezzoFlessibile === 'number' && Number.isFinite(g.prezzoFlessibile) ? g.prezzoFlessibile : 0))),
+    distanza: pulisciDistanza(g.distanza),
     condizioni: Array.isArray(g.condizioni) ? CONDIZIONI.map((c) => c.id).filter((id) => (g.condizioni as unknown[]).includes(id)) : [],
     categoria: idCat ? { id: idCat, titolo: testo(cat?.titolo, 120) || 'Categoria' } : null,
     senzaAccessori: g.senzaAccessori !== false,
@@ -123,3 +140,6 @@ export function specPer(spec: Spec, fonte: Fonte): Spec {
 
 /** Se per questo marketplace partono gli avvisi. */
 export const notificaPer = (spec: Spec, fonte: Fonte): boolean => mercatoDi(spec, fonte).notifiche !== false;
+
+/** Il massimo vero, con la tolleranza scelta: è quello da chiedere ai marketplace e oltre il quale un annuncio è fuori. */
+export const prezzoMassimo = (s: Pick<Spec, 'prezzoA' | 'prezzoFlessibile'>): number | null => (s.prezzoA === null ? null : Math.round(s.prezzoA * (1 + (s.prezzoFlessibile ?? 0) / 100)));

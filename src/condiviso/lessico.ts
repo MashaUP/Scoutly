@@ -28,8 +28,8 @@ export const ESPANSIONI = ['espansione', 'espansioni', 'expansion', 'expansions'
 /** Riproduzioni: un dubbio, mai un'esclusione. */
 export const RIPRODUZIONI = ['stampa 3d', 'stampato 3d', 'stampata 3d', '3d print', '3d printed', 'impression 3d', 'impresion 3d', '3d druck', 'proxy', 'replica', 'fan made', 'print and play'];
 
-/** Rotto o bloccato, ma forse ancora buono per qualcuno: un dubbio. */
-export const ROTTI = ['rotto', 'rotta', 'crepato', 'crepata', 'difettoso', 'difettosa', 'guasto', 'guasta', 'da riparare', 'cracked', 'broken', 'faulty', 'casse', 'cassee', 'defectueux', 'roto', 'rota', 'defekt', 'kaputt', 'icloud'];
+/** Rotto o bloccato, ma forse ancora buono per qualcuno: un dubbio. «Casse» da solo non c'è: in francese è «rotto», in italiano sono gli altoparlanti. */
+export const ROTTI = ['rotto', 'rotta', 'crepato', 'crepata', 'difettoso', 'difettosa', 'guasto', 'guasta', 'da riparare', 'cracked', 'broken', 'faulty', 'ecran casse', 'cassee', 'cassees', 'defectueux', 'defectueuse', 'roto', 'rota', 'defekt', 'kaputt', 'icloud'];
 
 /** Dopo un nome che finisce con un numero indicano un altro modello: «iPhone 14 Pro» non è «iPhone 14». */
 export const MODELLI = new Set(['pro', 'plus', 'max', 'mini', 'ultra', 'lite', 'slim', 'oled', 'xl', 'fe', 'se', 'ti', 'super', 'xt']);

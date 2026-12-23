@@ -4,7 +4,7 @@ import * as webpush from 'web-push';
 import { leggiImpostazione, type Contesto } from '../contesto.ts';
 
 export type Iscrizione = { endpoint: string; keys: { p256dh: string; auth: string } };
-export type Notifica = { titolo: string; testo: string; immagine?: string | null; url: string; etichetta: string; riscontro?: string; urgente?: boolean };
+export type Notifica = { titolo: string; testo: string; immagine?: string | null; url: string; etichetta: string; riscontro?: string; urgente?: boolean; pulsanti?: { apri: string; no: string } };
 
 /** I servizi di notifica dei browser: un indirizzo diverso non si accetta, o Scoutly scriverebbe dove vuole chi si iscrive. */
 const SERVIZI = [/(?:^|\.)googleapis\.com$/, /(?:^|\.)push\.services\.mozilla\.com$/, /(?:^|\.)push\.apple\.com$/, /(?:^|\.)notify\.windows\.com$/];

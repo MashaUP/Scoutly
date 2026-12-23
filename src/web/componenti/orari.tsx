@@ -4,10 +4,11 @@ import { useRef, useState } from 'react';
 import { INTERVALLI, INTERVALLO, descriviQuando, intervalloValido, lettureAlGiorno, nomeIntervallo } from '../../condiviso/orari.ts';
 import { quanti } from '../date.ts';
 import { Campo, Testo } from './base.tsx';
+import { ric, tr, tx } from '../lingua.ts';
 
 export function Orari({ scelti, cambia }: { scelti: number[]; cambia: (ore: number[]) => void }) {
   return (
-    <div className="orari" role="group" aria-label="Ore in cui guardare">
+    <div className="orari" role="group" aria-label={tx('Ore in cui guardare')}>
       {Array.from({ length: 24 }, (_, h) => (h + 6) % 24).map((h) => {
         const si = scelti.includes(h);
         return <button key={h} type="button" aria-pressed={si} disabled={si && scelti.length === 1} onClick={() => cambia(si ? scelti.filter((x) => x !== h) : [...scelti, h].sort((a, b) => a - b))}>{h}:00</button>;
@@ -17,6 +18,7 @@ export function Orari({ scelti, cambia }: { scelti: number[]; cambia: (ore: numb
 }
 
 const PRONTI: readonly number[] = INTERVALLI;
+const maiuscola = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
  * Ogni quanto. `comeLeAltre` è l'intervallo generale: se c'è, la prima voce lo segue e vale `null`.
@@ -37,14 +39,14 @@ export function Intervallo({ valore, cambia, comeLeAltre }: { valore: number | n
   };
   return (
     <>
-      <Campo nome="Ogni quanto">{(id) => (
+      <Campo nome={tx('Ogni quanto')}>{(id) => (
         <select id={id} value={mio ? 'mio' : valore === null ? 'altre' : String(valore)} onChange={(e) => scegli(e.target.value)}>
-          {comeLeAltre !== undefined && <option value="altre">Come le altre ({nomeIntervallo(comeLeAltre)})</option>}
-          {PRONTI.map((n) => <option key={n} value={n}>{nomeIntervallo(n).replace(/^o/, 'O')}</option>)}
-          <option value="mio">Personalizza…</option>
+          {comeLeAltre !== undefined && <option value="altre">{ric('Come le altre ({0})', tr(nomeIntervallo(comeLeAltre)))}</option>}
+          {PRONTI.map((n) => <option key={n} value={n}>{maiuscola(tr(nomeIntervallo(n)))}</option>)}
+          <option value="mio">{tx('Personalizza…')}</option>
         </select>
       )}</Campo>
-      {mio && <Campo nome="Minuti tra uno sguardo e l'altro" errore={bene ? null : `Un numero intero da ${INTERVALLO.minimo} a ${INTERVALLO.massimo}.`}>{(id, d) => (
+      {mio && <Campo nome={tx('Minuti tra uno sguardo e l\'altro')} errore={bene ? null : tx('Un numero intero da {0} a {1}.', INTERVALLO.minimo, INTERVALLO.massimo)}>{(id, d) => (
         <Testo ref={campo} id={id} aria-describedby={d} aria-invalid={!bene} className="minuti" inputMode="numeric" maxLength={3} value={t}
           onChange={(e) => { const v = e.target.value.replace(/\D/g, ''); scrivi(v); cambia(intervalloValido(Number(v)) ? Number(v) : NaN, false); }}
           onBlur={() => { if (bene) cambia(numero, true); }}
@@ -60,8 +62,8 @@ export function Riepilogo({ orari, intervallo, pagine = 1, perTutte = false }: {
   const n = lettureAlGiorno(orari, intervallo) * pagine;
   return (
     <div className="riepilogo-orari" aria-live="polite">
-      <p className="campo-aiuto"><strong>{descriviQuando(orari, intervallo)}.</strong> {quanti(n, 'lettura', 'letture')} al giorno{perTutte ? ' per ogni ricerca' : pagine > 1 ? `, perché cerca con ${pagine} nomi` : ''}.</p>
-      {intervallo < 15 && <p className="nota nota-male"><span>Più spesso guardo, più è facile che Vinted rifiuti. Se succede mi fermo fino al mattino dopo, per tutte le ricerche; al terzo stop in una settimana riparto solo a mano.</span></p>}
+      <p className="campo-aiuto">{ric('<0/> {1} al giorno{2}.', <strong>{tr(descriviQuando(orari, intervallo))}.</strong>, quanti(n, 'lettura', 'letture'), perTutte ? tx(' per ogni ricerca') : pagine > 1 ? tx(', perché cerca con {0} nomi', pagine) : '')}</p>
+      {intervallo < 15 && <p className="nota nota-male"><span>{tx('Più spesso guardo, più è facile che Vinted rifiuti. Se succede mi fermo fino al mattino dopo, per tutte le ricerche; al terzo stop in una settimana riparto solo a mano.')}</span></p>}
     </div>
   );
 }

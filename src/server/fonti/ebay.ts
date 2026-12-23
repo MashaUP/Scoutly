@@ -9,7 +9,7 @@ import { ErroreFonte } from './errori.ts';
 export type ChiaviEbay = { id: string; segreto: string };
 export type Chiamata = { base: string; chiavi: ChiaviEbay; attesaMs: number; fetch?: typeof fetch };
 export type PaginaEbay = { annunci: AnnuncioLetto[]; totale: number | null; note: string[] };
-export type DettaglioEbay = { descrizione: string | null; disponibilita: Disponibilita; prezzo: number | null; valuta: string | null };
+export type DettaglioEbay = { descrizione: string | null; disponibilita: Disponibilita; prezzo: number | null; valuta: string | null; titolo?: string | null; foto?: string | null };
 
 const AMBITO = 'https://api.ebay.com/oauth/api_scope';
 const MERCATO = 'EBAY_IT';
@@ -159,7 +159,7 @@ export async function annuncioEbayDettaglio(id: string, c: Chiamata, ora = new D
   if (r.stato === 401) scordaToken();
   controlla(r.stato, r.testo, r.intestazioni);
   if (r.stato !== 200) throw new ErroreFonte('contratto', `eBay ha risposto in modo inatteso (${r.stato}).`, { stato: r.stato });
-  let j: { description?: unknown; shortDescription?: unknown; estimatedAvailabilities?: { estimatedAvailabilityStatus?: unknown }[]; itemEndDate?: unknown; price?: Prezzo; currentBidPrice?: Prezzo; buyingOptions?: unknown };
+  let j: { title?: unknown; image?: { imageUrl?: unknown }; description?: unknown; shortDescription?: unknown; estimatedAvailabilities?: { estimatedAvailabilityStatus?: unknown }[]; itemEndDate?: unknown; price?: Prezzo; currentBidPrice?: Prezzo; buyingOptions?: unknown };
   try { j = JSON.parse(r.testo) as typeof j; } catch { throw new ErroreFonte('contratto', 'La risposta di eBay non è leggibile.'); }
   const html = stringa(j.description, 200_000) ?? stringa(j.shortDescription, 5000);
   const fine = stringa(j.itemEndDate, 40);
@@ -167,5 +167,19 @@ export async function annuncioEbayDettaglio(id: string, c: Chiamata, ora = new D
   const esaurito = j.estimatedAvailabilities?.some((e) => e.estimatedAvailabilityStatus === 'OUT_OF_STOCK') === true;
   const asta = Array.isArray(j.buyingOptions) && j.buyingOptions.includes('AUCTION');
   const p = asta && j.currentBidPrice ? j.currentBidPrice : j.price;
-  return { descrizione: html ? testoDaHtml(html).slice(0, 5000) : null, disponibilita: finito || esaurito ? 'chiuso' : 'disponibile', prezzo: centesimi(p), valuta: stringa(p?.currency, 3) };
+  return { descrizione: html ? testoDaHtml(html).slice(0, 5000) : null, disponibilita: finito || esaurito ? 'chiuso' : 'disponibile', prezzo: centesimi(p), valuta: stringa(p?.currency, 3), titolo: stringa(j.title, 300), foto: stringa(j.image?.imageUrl, 900) };
+}
+
+/** La ricerca per immagine esiste solo su alcuni eBay (Stati Uniti, Germania, Regno Unito, Australia): si chiede a quello tedesco, che spedisce anche qui. */
+const MERCATO_IMMAGINI = 'EBAY_DE';
+export async function cercaPerImmagine(immagine: Buffer, c: Chiamata): Promise<PaginaEbay> {
+  const token = await tokenEbay(c);
+  const r = await chiedi(c, new URL('/buy/browse/v1/item_summary/search_by_image?limit=30', c.base), {
+    method: 'POST', headers: { ...intestazioni(token), 'x-ebay-c-marketplace-id': MERCATO_IMMAGINI, 'content-type': 'application/json' }, body: JSON.stringify({ image: immagine.toString('base64') }),
+  });
+  if (r.stato === 401) scordaToken();
+  if (r.stato === 400) throw new ErroreFonte('richiesta', 'eBay non riesce a usare questa immagine: provane un\'altra, con l\'oggetto al centro.', { stato: r.stato, errore: idErrore(r.testo) });
+  controlla(r.stato, r.testo, r.intestazioni);
+  if (r.stato !== 200) throw new ErroreFonte('contratto', `eBay ha risposto in modo inatteso (${r.stato}).`, { stato: r.stato });
+  return leggiRisultatiEbay(r.testo);
 }

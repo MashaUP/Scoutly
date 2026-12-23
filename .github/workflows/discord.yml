@@ -1,0 +1,71 @@
+# Discord sa cosa succede: una versione nuova sul ramo principale, un deployment riuscito o no, un workflow fallito.
+# Le release le annuncia release.yml. Serve il segreto DISCORD_WEBHOOK_URL; senza, c'è un avviso e non un errore.
+# Un messaggio non partito si vede nel registro ma non fa fallire il workflow: con «Wait for CI» fermerebbe la pubblicazione su Railway.
+# I nomi che arrivano da fuori (rami, titoli) passano solo da variabili d'ambiente: non finiscono mai dentro un comando.
+name: Discord
+
+on:
+  push:
+    branches: [main]
+    paths: [version.json]
+  # Railway dice a GitHub com'è andato ogni deployment.
+  deployment_status:
+  workflow_run:
+    workflows: [CI, Release, Server]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  versione:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Versione nuova
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          COMMIT_PRIMA: ${{ github.event.before }}
+        run: |
+          # Se cambiano solo le note, la versione è la stessa e non si annuncia di nuovo.
+          git fetch --quiet --depth=1 origin "$COMMIT_PRIMA" || true
+          PRIMA=$(git show "$COMMIT_PRIMA:version.json" 2>/dev/null | jq -r '.version // ""' || true) node scripts/discord.mjs versione
+
+  deployment:
+    if: github.event_name == 'deployment_status' && contains(github.event.deployment.environment, 'production') && contains(fromJSON('["success","failure","error"]'), github.event.deployment_status.state)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Esito del deployment
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          STATO: ${{ github.event.deployment_status.state }}
+          # Variabile del repository, non un segreto: l'indirizzo pubblico di Scoutly.
+          INDIRIZZO: ${{ vars.SCOUTLY_URL }}
+        run: node scripts/discord.mjs deployment
+
+  errore:
+    if: github.event_name == 'workflow_run' && contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Sempre il ramo principale: il codice di una pull request non deve mai girare con i segreti.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Workflow fallito
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          CONCLUSIONE: ${{ github.event.workflow_run.conclusion }}
+          RAMO: ${{ github.event.workflow_run.head_branch }}
+          TITOLO: ${{ github.event.workflow_run.display_title }}
+        run: node scripts/discord.mjs errore

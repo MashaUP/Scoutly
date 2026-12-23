@@ -22,6 +22,7 @@ describe('A casa', () => {
   it('si apre subito, senza accesso e senza «Esci»', async () => {
     await pagina.goto(p.url);
     await pagina.getByRole('heading', { level: 1, name: /^Ciao!/ }).waitFor();
+    await pagina.getByRole('button', { name: 'Salta la visita' }).click();
     await pagina.getByRole('button', { name: 'Il tuo profilo' }).last().click();
     assert.equal(await pagina.getByRole('button', { name: 'Esci' }).count(), 0);
     await pagina.keyboard.press('Escape');
@@ -33,7 +34,7 @@ describe('A casa', () => {
   });
 
   it('il bot di Telegram si collega dalla pagina, e un codice sbagliato si capisce', async () => {
-    await pagina.getByRole('tab', { name: 'Gestione' }).click();
+    await pagina.goto(`${p.url}/gestione/collegamenti`);
     const campo = pagina.getByLabel('Codice del bot');
     await campo.fill('non è un codice');
     await pagina.getByRole('button', { name: 'Collega il bot' }).click();
@@ -57,7 +58,7 @@ describe('A casa', () => {
     await f.getByRole('tab', { name: 'Categoria' }).click();
     await f.getByText('L\'elenco completo arriva con la prima lettura di Vinted.').waitFor();
     await f.getByRole('button', { name: 'Hobby e collezionismo' }).click();
-    await f.getByRole('button', { name: 'Mostra l\'anteprima' }).click();
+    await f.getByRole('button', { name: 'Anteprima risultati' }).click();
     await f.getByRole('button', { name: 'Corrispondenze precise 1' }).waitFor({ timeout: 15_000 });
     await f.getByText('È nella categoria scelta').waitFor();
     await f.getByRole('button', { name: 'Cambia' }).click();

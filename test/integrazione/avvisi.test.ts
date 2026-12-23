@@ -115,13 +115,63 @@ describe('avvisi', () => {
     assert.deepEqual(await stati(m), { inviato: 8 });
   });
 
-  it('tanti annunci insieme: cinque messaggi e un riepilogo', async () => {
+  it('contro le raffiche: fino a cinque uno per uno, oltre un messaggio solo con i cinque più rilevanti e il link a tutti', async () => {
     await m.canale(u, 'telegram', '555');
-    await nuovi(12);
-    assert.equal(await consegna(m.ctx), 12);
+    await nuovi(5);
+    assert.equal(await consegna(m.ctx), 5);
     assert.equal(m.telegram.di('sendPhoto').length, 5);
+    m.telegram.chiamate = [];
+    m.vinted.annunci.unshift(...Array.from({ length: 80 }, (_, i) => ({ id: 900 + i, titolo: `Terrorscape raffica ${i}`, prezzo: 90 - i * 0.5 })));
+    m.orologio.avanti(24 * 60);
+    await m.leggi();
+    assert.equal(await consegna(m.ctx), 80);
+    assert.equal(m.telegram.di('sendPhoto').length, 0);
+    assert.equal(m.telegram.di('sendMessage').length, 1, 'un messaggio per ottanta annunci');
+    const testo = String(m.telegram.ultimo('sendMessage').text);
+    assert.match(testo, /^<b>80 annunci nuovi<\/b>/);
+    assert.equal(testo.match(/<a href=/g)!.length, 5);
+    assert.match(testo, /Gli altri 75 sono in Alert/);
+    assert.deepEqual(m.telegram.pulsanti(m.telegram.ultimo('sendMessage')).map((p) => p.url), ['https://scoutly.prova/alert?vista=nuovi']);
+    assert.equal((await m.db.uno<{ n: number }>(`select count(*)::int as n from riscontri_vivi where not iniziale and esito = 'avviso'`))!.n, 85, 'in Alert ci sono tutti');
+  });
+
+  it('il tetto orario: finiti i messaggi dell\'ora gli altri aspettano e partono insieme; gli urgenti passano', async () => {
+    await m.db.q('update utenti set avvisi_ora = 5');
+    await m.canale(u, 'telegram', '555');
+    await nuovi(4);
+    assert.equal(await consegna(m.ctx), 4);
+    m.vinted.annunci.unshift({ id: 901, titolo: 'Terrorscape uno', prezzo: 20 }, { id: 902, titolo: 'Terrorscape due', prezzo: 21 }, { id: 903, titolo: 'Terrorscape tre', prezzo: 22 });
+    m.telegram.chiamate = [];
+    await m.db.q(`update piani set prossimo_il = $1`, [m.orologio.ora()]);
+    m.orologio.avanti(2); await m.leggi();
+    // Resta un messaggio solo: i tre annunci ci stanno in uno.
+    assert.equal(await consegna(m.ctx), 3);
+    assert.equal(m.telegram.chiamate.filter((c) => c.metodo.startsWith('send')).length, 1);
+    m.vinted.annunci.unshift({ id: 904, titolo: 'Terrorscape quattro', prezzo: 20 });
+    await m.db.q(`update piani set prossimo_il = $1`, [m.orologio.ora()]);
+    m.orologio.avanti(2); await m.leggi();
+    assert.equal(await consegna(m.ctx), 0, 'il tetto è pieno');
+    assert.deepEqual((await m.db.q<{ stato: string }>(`select stato from avvisi where stato = 'in_attesa'`)).length, 1, 'non si perde');
+    await m.db.q(`update avvisi set urgente = true, volte = 1 where stato = 'in_attesa'`);
+    await m.db.q(`update avvisi set prossimo_il = $1 where stato = 'in_attesa'`, [m.orologio.ora()]);
+    assert.equal(await consegna(m.ctx), 1, 'un urgente non aspetta');
+  });
+
+  it('riepiloghi: con la cadenza scelta gli avvisi si raccolgono; una ricerca con priorità alta non aspetta', async () => {
+    await m.db.q(`update utenti set cadenza = 'tre_ore'`);
+    await m.canale(u, 'telegram', '555');
+    await nuovi(3);
+    assert.equal(await consegna(m.ctx), 0);
+    const quando = (await m.db.q<{ prossimo_il: Date }>('select prossimo_il from avvisi')).map((a) => a.prossimo_il.toISOString().slice(11, 13));
+    assert.ok(quando.every((h) => h === '08'), `le 9 in Italia: ${quando.join()}`);
+    m.orologio.vai('2026-12-15T08:20:00Z');
+    assert.equal(await consegna(m.ctx), 3);
     assert.equal(m.telegram.di('sendMessage').length, 1);
-    assert.match(String(m.telegram.ultimo('sendMessage').text), /Altri 7 annunci/);
+    await m.db.q('update ricerche set priorita = 1');
+    m.vinted.annunci.unshift({ id: 950, titolo: 'Terrorscape subito', prezzo: 20 });
+    m.orologio.vai('2026-12-15T12:00:30Z');
+    await m.leggi();
+    assert.equal(await consegna(m.ctx), 1, 'priorità alta: subito');
   });
 
   it('ore di silenzio: Telegram aspetta la fine, l\'email no', async () => {
@@ -132,8 +182,29 @@ describe('avvisi', () => {
     assert.equal(await consegna(m.ctx), 1);
     assert.equal(m.posta.messaggi.length, 1);
     m.orologio.vai('2026-12-15T08:00:10Z'); // le 9
+    // È un avviso in ritardo: prima si guarda se l'annuncio c'è ancora.
+    assert.equal(await consegna(m.ctx), 0);
+    await m.leggi(2);
+    assert.ok(m.vinted.richieste.some((r) => r.percorso.startsWith('/items/')), 'la pagina dell\'annuncio è stata riaperta');
     assert.equal(await consegna(m.ctx), 1);
     assert.equal(m.telegram.di('sendPhoto').length, 1);
+    assert.match(String(m.telegram.ultimo('sendPhoto').caption), /Ancora disponibile alle 9:/);
+  });
+
+  it('un annuncio venduto mentre l\'avviso aspettava non si manda; se la pagina non risponde, dopo qualche minuto si manda lo stesso', async () => {
+    await m.db.q('update utenti set silenzio_da = 22, silenzio_a = 9');
+    await m.canale(u, 'telegram', '555');
+    await nuovi(2);
+    assert.equal(await consegna(m.ctx), 0);
+    const [venduto] = await m.db.q<{ id: string; id_esterno: string }>(`select n.id, n.id_esterno from avvisi a join annunci n on n.id = a.annuncio_id order by n.id_esterno limit 1`);
+    await m.db.q(`update annunci set disponibilita = 'chiuso', disponibilita_il = $2 where id = $1`, [venduto!.id, m.orologio.ora()]);
+    m.vinted.comportamento = 'errore500';
+    m.orologio.vai('2026-12-15T08:00:10Z');
+    assert.equal(await consegna(m.ctx), 0, 'aspetta la verifica');
+    m.orologio.avanti(7);
+    assert.equal(await consegna(m.ctx), 1, 'senza risposta si manda comunque');
+    assert.deepEqual(await stati(m), { inviato: 1, annullato: 1 });
+    m.vinted.comportamento = 'normale';
   });
 
   it('se Telegram è giù riprova tre volte, poi l\'avviso resta segnato come fallito', async () => {
@@ -187,9 +258,10 @@ describe('avvisi', () => {
     try {
       await m.canale(u, 'telegram', '801');
       await m.canale(u, 'gruppo', '-802');
-      await nuovi(12);
+      await m.db.q('update utenti set avvisi_giro = 10');
+      await nuovi(6);
       const inizio = performance.now();
-      assert.equal(await consegna(m.ctx), 24);
+      assert.equal(await consegna(m.ctx), 12);
       const durata = performance.now() - inizio;
       for (const [chat, minimo] of [['801', 60], ['-802', 180]] as const) {
         const t = m.telegram.in(chat).map((x) => x.quando);
@@ -324,7 +396,7 @@ describe('avvisi', () => {
     await bot();
     const r = await m.db.q<{ titolo: string; spec: { prezzoA: number } }>('select titolo, spec from ricerche');
     assert.deepEqual(r.map((x) => [x.titolo, x.spec.prezzoA]), [['terrorscape', 6000]], 'due tocchi, una ricerca');
-    assert.match(String(m.telegram.ultimo('editMessageText').text), /è attiva/);
+    assert.match(String(m.telegram.ultimo('editMessageText').text), /È attiva/);
     // @ts-expect-error: si rimette il metodo della classe
     delete m.vinted.cerca;
   });

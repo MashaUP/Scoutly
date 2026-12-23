@@ -1,6 +1,6 @@
 {
   "name": "scoutly",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Scoutly: cerca una volta sola, controlla lui. Ricerche passive sui marketplace dell'usato con avvisi.",
   "type": "module",
@@ -13,14 +13,17 @@
     "sviluppo": "vite",
     "build": "vite build",
     "check": "node scripts/check.mjs",
+    "lingue": "node scripts/lingue.mjs",
     "tipi": "tsc --noEmit",
     "lint": "eslint .",
     "unita": "node --test --test-reporter=spec \"test/unita/**/*.test.ts\"",
     "integrazione": "node --test --test-concurrency=2 --test-reporter=spec \"test/integrazione/**/*.test.ts\"",
-    "test": "npm run check && npm run lint && npm run tipi && npm run unita && npm run integrazione",
+    "test": "npm run check && npm run lingue && npm run lint && npm run tipi && npm run unita && npm run integrazione",
     "test:e2e": "node --test --test-concurrency=1 --test-reporter=spec \"test/e2e/**/*.test.ts\"",
     "prova:vinted": "node scripts/prova-vinted.ts",
     "prova:ebay": "node scripts/prova-ebay.ts",
+    "ripristina": "node scripts/ripristina.ts",
+    "carico": "node scripts/carico.ts",
     "pacchetto": "node scripts/pacchetto.mjs"
   },
   "dependencies": {
@@ -37,7 +40,6 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@fontsource-variable/figtree": "5.3.1",
-    "@types/mailparser": "3.10.0",
     "@types/node": "24.19.5",
     "@types/nodemailer": "8.0.2",
     "@types/pg": "8.23.1",

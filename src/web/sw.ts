@@ -1,6 +1,6 @@
 // Il pezzo che riceve le notifiche anche a pagina chiusa. Non tiene copie delle pagine: così non può mostrare una versione vecchia.
 
-type Notifica = { titolo: string; testo: string; immagine?: string | null; url: string; etichetta: string; riscontro?: string; urgente?: boolean };
+type Notifica = { titolo: string; testo: string; immagine?: string | null; url: string; etichetta: string; riscontro?: string; urgente?: boolean; /** Già nella lingua di chi riceve: qui non c'è un dizionario. */ pulsanti?: { apri: string; no: string } };
 const io = self as unknown as ServiceWorkerGlobalScope;
 
 io.addEventListener('install', () => void io.skipWaiting());
@@ -8,13 +8,13 @@ io.addEventListener('activate', (e) => e.waitUntil(io.clients.claim()));
 
 io.addEventListener('push', (e) => {
   let n: Notifica;
-  try { n = e.data!.json() as Notifica; } catch { n = { titolo: 'Scoutly', testo: 'C\'è qualcosa di nuovo.', url: '/alert', etichetta: 'scoutly' }; }
+  try { n = e.data!.json() as Notifica; } catch { n = { titolo: 'Scoutly', testo: '', url: '/notifiche', etichetta: 'scoutly' }; }
   // `image` e `actions` non sono in tutti i browser: chi non li conosce li ignora.
   // Gli urgenti restano a schermo finché non li tocchi, vibrano e, ripetuti con la stessa etichetta, suonano di nuovo.
   const opzioni: NotificationOptions & { image?: string; actions?: { action: string; title: string }[]; renotify?: boolean; vibrate?: number[] } = {
     body: n.testo, tag: n.etichetta, icon: '/icone/icona-192.png', badge: '/icone/avviso-96.png', data: { url: n.url, riscontro: n.riscontro ?? null },
     ...(n.urgente ? { requireInteraction: true, renotify: true, vibrate: [300, 120, 300, 120, 600] } : {}),
-    ...(n.immagine ? { image: n.immagine } : {}), ...(n.riscontro ? { actions: [{ action: 'apri', title: 'Guarda' }, { action: 'non-centra', title: 'Non c\'entra' }] } : {}),
+    ...(n.immagine ? { image: n.immagine } : {}), ...(n.riscontro ? { actions: [{ action: 'apri', title: n.pulsanti?.apri ?? 'Guarda' }, { action: 'non-centra', title: n.pulsanti?.no ?? 'Non c\'entra' }] } : {}), // lingue: solo se il server è ancora alla versione vecchia
   };
   e.waitUntil(io.registration.showNotification(n.titolo, opzioni));
 });

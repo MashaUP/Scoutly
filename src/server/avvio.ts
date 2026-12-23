@@ -2,10 +2,15 @@
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import type { Server } from 'node:http';
 import { join } from 'node:path';
 import { serve, type ServerType } from '@hono/node-server';
 import { leggiConfig } from './config.ts';
 import { creaContesto, type Contesto } from './contesto.ts';
+import { avviaSentinella } from './gestione/sentinella.ts';
+import { contaTraffico } from './gestione/traffico.ts';
+import { segnaVersione } from './gestione/versioni.ts';
+import { allineaRuoli } from './http/accesso.ts';
 import { creaApp } from './http/app.ts';
 import { avviaLavoro } from './lavoro.ts';
 import { perPersone, scrivi, testoErrore } from './registro.ts';
@@ -30,17 +35,24 @@ export function occupaDati(dati: string, porta: number): () => void {
 
 export async function avvia(ctx: Contesto): Promise<{ ferma: () => Promise<void> }> {
   const { cfg } = ctx;
+  // Prima di aprire le porte: i ruoli secondo le variabili di adesso, e la riga di questa versione nel registro.
+  await allineaRuoli(ctx);
+  await segnaVersione(ctx);
   const lavoro = cfg.ruolo === 'web' ? null : avviaLavoro(ctx);
+  // In casa il database è un file dello stesso computer: se manca lui, manca tutto.
+  const fermaSentinella = lavoro && cfg.modo === 'server' ? avviaSentinella(ctx) : null;
   let server: ServerType | null = null;
   if (cfg.ruolo !== 'lavoro') {
     server = await new Promise<ServerType>((bene, male) => {
-      const s = serve({ fetch: creaApp(ctx).fetch, port: cfg.porta, hostname: cfg.ascolta }, () => bene(s));
+      const s = serve({ fetch: creaApp(ctx, lavoro).fetch, port: cfg.porta, hostname: cfg.ascolta }, () => bene(s));
       s.once('error', male);
     });
+    contaTraffico(server as Server);
     scrivi('info', 'web', `Scoutly ${ctx.versione} è pronto su ${cfg.url}`, { modo: cfg.modo });
   }
   return {
     ferma: async () => {
+      fermaSentinella?.();
       if (server) { await new Promise<void>((r) => { server.close(() => r()); (server as { closeAllConnections?: () => void }).closeAllConnections?.(); }); }
       await lavoro?.ferma();
       await ctx.db.chiudi();

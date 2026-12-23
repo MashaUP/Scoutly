@@ -81,7 +81,7 @@ describe('Senza entrare', () => {
     p.google.persona = { sub: '2002', email: 'bianca@prova.it', nome: 'Bianca' };
     await pagina.goto(`${p.url}/preferiti`);
     await pagina.getByRole('link', { name: 'Entra con Google' }).click();
-    await pagina.getByRole('heading', { level: 1, name: 'Preferiti' }).waitFor();
+    await pagina.getByRole('heading', { level: 1, name: 'Watchlist' }).waitFor();
     // Bianca non vede niente di Andrea.
     await pagina.goto(`${p.url}/ricerche`);
     await pagina.getByText('Ancora nessuna ricerca').waitFor();
@@ -105,10 +105,15 @@ describe('Senza entrare', () => {
     assert.deepEqual(errori, []);
   });
 
-  it('«Cancella il mio account» elimina tutto', async () => {
+  it('«Cancella il mio conto» chiede la conferma scritta ed elimina tutto', async () => {
     await padrone.goto(`${p.url}/impostazioni#account`);
-    await padrone.getByRole('button', { name: 'Cancella il mio account' }).click();
-    await padrone.getByRole('button', { name: 'Cancella tutto' }).click();
+    await padrone.getByRole('button', { name: 'Cancella il mio conto' }).click();
+    const f = padrone.getByRole('dialog', { name: 'Cancella il tuo conto' });
+    await f.getByRole('radio', { name: /^Subito/ }).check();
+    const via = f.getByRole('button', { name: 'Cancella tutto adesso' });
+    assert.equal(await via.isDisabled(), true, 'serve la parola scritta');
+    await f.getByLabel('Scrivi «cancella» per confermare').fill('cancella');
+    await via.click();
     await padrone.getByRole('heading', { name: /Cerca una volta sola/ }).waitFor();
     const n = await p.db.uno<{ n: number }>(`select (select count(*) from utenti where nome = 'Andrea')::int + (select count(*) from ricerche)::int + (select count(*) from riscontri)::int + (select count(*) from canali where indirizzo in ('andrea@prova.it', 'amica@esempio.it'))::int as n`);
     assert.equal(n!.n, 0);

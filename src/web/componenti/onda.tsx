@@ -4,6 +4,7 @@ import { useId } from 'react';
 import { quanti } from '../date.ts';
 import type { Fascia } from '../tipi.ts';
 import { useLarghezza } from './grafici.tsx';
+import { tx } from '../lingua.ts';
 
 const ALTEZZA = 168;
 const BASE = 138;
@@ -25,14 +26,15 @@ export function Onda({ fasce, adesso = new Date() }: { fasce: Fascia[]; adesso?:
     return `${d}L${w} ${BASE}Z`;
   };
   const ora = Math.max(0, x(adesso.getHours() + adesso.getMinutes() / 60));
+  const cima = BASE - Math.min(BASE - 22, quota(ora, 1, 0));
   const ogni = Math.max(1, Math.ceil(gobbe.length / Math.max(2, Math.floor(w / 52))));
-  const detto = gobbe.map((g) => `${g.ora}:00 ${g.passata ? (g.letture || g.nuovi ? quanti(g.nuovi, 'nuovo', 'nuovi') : 'passata') : 'deve ancora guardare'}`).join(', ');
+  const detto = gobbe.map((g) => `${g.ora}:00 ${g.passata ? (g.letture || g.nuovi ? quanti(g.nuovi, 'nuovo', 'nuovi') : tx('passata')) : tx('deve ancora guardare')}`).join(', ');
   return (
-    <figure className="onda" ref={rif} role="img" aria-label={`La giornata di Scoutly: ${detto}`}>
+    <figure className="onda" ref={rif} role="img" aria-label={tx('La giornata di Scoutly: {0}', detto)}>
       <svg width={w * scala} height={ALTEZZA * scala} viewBox={`0 0 ${w} ${ALTEZZA}`} aria-hidden="true">
         <defs>
           <linearGradient id={`${id}p`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#7b5cff" /><stop offset="1" stopColor="#5232e0" /></linearGradient>
-          <linearGradient id={`${id}f`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#a797fb" /><stop offset="1" stopColor="#d9d2ff" /></linearGradient>
+          <linearGradient id={`${id}f`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" className="onda-poi-1" /><stop offset="1" className="onda-poi-2" /></linearGradient>
           <clipPath id={`${id}a`}><rect x="0" y="0" width={Math.max(0, ora)} height={ALTEZZA} /></clipPath>
           <clipPath id={`${id}d`}><rect x={ora} y="0" width={Math.max(0, w - ora)} height={ALTEZZA} /></clipPath>
         </defs>
@@ -40,8 +42,8 @@ export function Onda({ fasce, adesso = new Date() }: { fasce: Fascia[]; adesso?:
         <path d={forma(0.6, largo * 0.8)} className="onda-dietro" />
         <path d={forma(1, 0)} fill={`url(#${id}f)`} clipPath={`url(#${id}d)`} />
         <path d={forma(1, 0)} fill={`url(#${id}p)`} clipPath={`url(#${id}a)`} />
-        <line x1={ora} x2={ora} y1="18" y2={BASE} className="onda-ora" />
-        <circle cx={ora} cy={BASE - Math.min(BASE - 22, quota(ora, 1, 0))} r="5" className="onda-punto" />
+        <line x1={ora} x2={ora} y1={cima} y2={BASE} className="onda-ora" />
+        <circle cx={ora} cy={cima} r="5" className="onda-punto" />
         {gobbe.map((g, i) => (
           <g key={g.ora}>
             {g.nuovi > 0 && <text x={g.x} y={BASE - Math.min(BASE - 22, quota(g.x, 1, 0)) - 8} textAnchor="middle" className="onda-nuovi">+{g.nuovi}</text>}

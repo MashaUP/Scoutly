@@ -42,7 +42,7 @@ describe('Più marketplace', () => {
     assert.match((await f.getByLabel('Riepilogo').textContent())!, /eBayfino a 60\s€.*solo «Compralo subito»/);
     await f.getByRole('link', { name: 'Apri la ricerca su Wallapop' }).waitFor();
     assert.equal(await f.getByRole('link', { name: 'Apri la ricerca su Wallapop' }).getAttribute('href'), 'https://it.wallapop.com/search?keywords=Eldritch+Horror&max_sale_price=40&order_by=newest');
-    await f.getByRole('button', { name: 'Mostra l\'anteprima' }).click();
+    await f.getByRole('button', { name: 'Anteprima risultati' }).click();
     // Vinted applica il prezzo (il 45 € non arriva); eBay con «solo Compralo subito» non restituisce l'asta.
     await f.getByText('Vinted: 2 da segnalare su 2 · eBay: 1 da segnalare su 1').waitFor({ timeout: 20_000 });
     await foto(pagina, 'mercati-anteprima');
@@ -164,7 +164,7 @@ describe('Più marketplace', () => {
   });
 
   it('chi gestisce vede eBay collegato, l\'indirizzo per eBay e lo stato dei marketplace', async () => {
-    await pagina.goto(`${p.url}/impostazioni#gestione`);
+    await pagina.goto(`${p.url}/gestione/collegamenti`);
     const blocco = pagina.locator('section', { has: pagina.getByRole('heading', { name: 'eBay' }) });
     await blocco.getByText('Collegato').waitFor();
     await blocco.getByText('Chiavi impostate sul server.').waitFor();
@@ -230,7 +230,7 @@ describe('eBay e Subito senza collegare niente', () => {
     await f.getByLabel('Prezzo massimo').fill('60');
     await f.getByRole('checkbox', { name: /^eBay/ }).check();
     await f.locator('.scelta-mercato', { hasText: 'eBay' }).getByText('Guarda da solo negli orari scelti').waitFor();
-    await f.getByRole('button', { name: 'Mostra l\'anteprima' }).click();
+    await f.getByRole('button', { name: 'Anteprima risultati' }).click();
     await f.getByText('Terrorscape gioco da tavolo').waitFor({ timeout: 20_000 });
     assert.ok(q.ebay.pagineSito.length >= 1, 'la pagina dei risultati del sito');
     assert.equal(q.ebay.richieste.filter((x) => x.percorso.startsWith('/buy/') || x.percorso.startsWith('/identity/')).length, 0, 'niente chiavi, niente interfaccia ufficiale');
@@ -247,7 +247,7 @@ describe('eBay e Subito senza collegare niente', () => {
     await f.getByLabel('Cosa cerchi').fill('Root');
     await f.getByRole('checkbox', { name: /^Subito/ }).check();
     await f.locator('.scelta-mercato', { hasText: 'Subito' }).getByText('Guarda da solo negli orari scelti').waitFor();
-    await f.getByRole('button', { name: 'Mostra l\'anteprima' }).click();
+    await f.getByRole('button', { name: 'Anteprima risultati' }).click();
     await f.getByText('Root gioco da tavolo').waitFor({ timeout: 20_000 });
     assert.ok(q.subito.pagine.length >= 1, 'la pagina dei risultati di Subito');
     await f.getByRole('button', { name: 'Attiva la ricerca' }).click();
@@ -260,7 +260,7 @@ describe('eBay e Subito senza collegare niente', () => {
   });
 
   it('le chiavi di eBay sono facoltative e il marketplace è attivo', async () => {
-    await schermo.goto(`${q.url}/impostazioni#gestione`);
+    await schermo.goto(`${q.url}/gestione/collegamenti`);
     const blocco = schermo.locator('section', { has: schermo.getByRole('heading', { name: 'eBay' }) });
     await blocco.getByText(/Facoltativo\. Senza chiavi Scoutly legge le pagine pubbliche del sito/).waitFor();
     await blocco.getByRole('button', { name: 'Prova e salva le chiavi' }).waitFor();
@@ -273,7 +273,7 @@ describe('eBay e Subito senza collegare niente', () => {
   });
 
   it('il codice di verifica di eBay resta a schermo dopo il salvataggio, e si può cambiare', async () => {
-    await schermo.goto(`${q.url}/impostazioni#gestione`);
+    await schermo.goto(`${q.url}/gestione/collegamenti`);
     const blocco = schermo.locator('section', { has: schermo.getByRole('heading', { name: 'eBay' }) });
     await blocco.getByRole('button', { name: 'Genera' }).click();
     const campo = blocco.getByLabel('Codice di verifica');

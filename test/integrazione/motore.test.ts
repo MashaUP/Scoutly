@@ -3,7 +3,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import { lettureAlGiorno } from '../../src/condiviso/orari.ts';
 import { mondo, spec, type Mondo, VERSIONE } from '../aiuti.ts';
 import { consegna } from '../../src/server/avvisi/coda.ts';
-import { statoFonte, riprendiFonte } from '../../src/server/motore/fonti.ts';
+import { riaccendiFonte, riprendiFonte, sospendiFonte, statoFonte } from '../../src/server/motore/fonti.ts';
 import { AGENTE, passo, recuperaInterrotte } from '../../src/server/motore/lettore.ts';
 import { cambiaStato, chiediAnteprima, eliminaRicerca, livello, pausaMinima, ripianifica, ritmo, salvaRicerca } from '../../src/server/motore/ricerche.ts';
 import { pulisci } from '../../src/server/motore/pulizia.ts';
@@ -18,7 +18,7 @@ describe('motore', () => {
   after(() => m.chiudi());
   beforeEach(async () => {
     await m.db.q('truncate utenti, piani, letture, annunci, stop_fonti, uso_fonti, errori restart identity cascade');
-    await m.db.q(`update fonti set stato = 'attiva', motivo = null, fino_a = null, errori_di_fila = 0, ultima_lettura = null, dati = '{}'`);
+    await m.db.q(`update fonti set stato = 'attiva', circuito = 'chiuso', aperture = 0, aperto_il = null, sospesa_il = null, motivo = null, fino_a = null, errori_di_fila = 0, ultima_lettura = null, dati = '{}'`);
     m.orologio.vai('2026-12-15T06:30:00Z'); // le 7:30 a Roma
     m.vinted.comportamento = 'normale';
     m.vinted.annunci = [{ id: 1, titolo: 'Terrorscape gioco da tavolo', prezzo: 45 }, { id: 2, titolo: 'Terrorscape scatola vuota', prezzo: 5 }, { id: 3, titolo: 'Miniature ~ resina', prezzo: 3 }];
@@ -103,36 +103,80 @@ describe('motore', () => {
   });
 
   for (const [come, testo] of [['403', /rifiutato/], ['429', /troppe/], ['verifica', /verifica/], ['cambiata', /non riconosce/], ['accesso', /accedere/]] as const) {
-    it(`si ferma al primo segno di blocco: ${come}`, async () => {
+    it(`il circuito si apre al primo rifiuto (${come}), poi una prova sola, poi riprende`, async () => {
       const u = await m.utente();
       for (const nome of ['Terrorscape', 'HeroQuest']) await salvaRicerca(m.ctx, u, { spec: spec({ nome }) });
       m.vinted.comportamento = come;
       assert.equal(await m.leggi(), 1, 'una richiesta, nessun altro tentativo');
       const f = await statoFonte(m.ctx, 'vinted');
-      assert.equal(f.stato, 'ferma');
+      assert.deepEqual([f.stato, f.circuito, f.aperture], ['ferma', 'aperto', 1]);
       assert.match(f.motivo!, testo);
-      m.orologio.vai('2026-12-15T20:00:00Z');
-      assert.equal(await m.leggi(), 0, 'ferma per tutto il giorno');
+      assert.match(f.ultimo_errore!, testo);
+      const ore = (f.fino_a!.getTime() - m.orologio.t) / 3600_000;
+      assert.ok(ore > 11 && ore < 13, `circa dodici ore: ${ore}`);
+      m.orologio.avanti(10 * 60);
+      assert.equal(await m.leggi(), 0, 'durante la sospensione nessuna richiesta');
       m.vinted.comportamento = 'normale';
-      m.orologio.vai('2026-12-16T07:10:00Z');
-      assert.equal((await statoFonte(m.ctx, 'vinted')).stato, 'attiva');
-      assert.equal(await m.leggi(), 2, 'il giorno dopo riprende da sola');
+      m.orologio.t = f.fino_a!.getTime() + 1000;
+      const p = await statoFonte(m.ctx, 'vinted');
+      assert.deepEqual([p.stato, p.circuito], ['attiva', 'semiaperto']);
+      assert.equal(await m.leggi(), 2, 'la prova riesce e la lettura riprende');
+      assert.equal((await statoFonte(m.ctx, 'vinted')).circuito, 'chiuso');
     });
   }
 
-  it('tre stop in sette giorni: riparte solo a mano, e chi gestisce lo sa', async () => {
+  it('se anche la prova viene rifiutata si riapre per il doppio del tempo, senza insistere; chi gestisce e chi cerca lo sanno', async () => {
     const g = await m.utente('Gestore', { ruolo: 'gestore' });
+    const u = await m.utente('Anna');
     await m.canale(g, 'telegram', '777');
-    await salvaRicerca(m.ctx, g, { spec: spec({ nome: 'Terrorscape' }) });
+    await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Terrorscape' }) });
     m.vinted.comportamento = '403';
-    for (const giorno of ['15', '16', '17']) { m.orologio.vai(`2026-12-${giorno}T12:30:00Z`); await m.leggi(); }
-    assert.equal((await statoFonte(m.ctx, 'vinted')).stato, 'manuale');
-    assert.equal(m.telegram.di('sendMessage').filter((c) => c.corpo.chat_id === '777').length, 3);
-    assert.match(String(m.telegram.ultimo('sendMessage').text), /terzo stop/);
+    const durate: number[] = [];
+    for (let giro = 0; giro < 6; giro++) {
+      const prima = m.vinted.letture.length;
+      await m.leggi();
+      assert.equal(m.vinted.letture.length, prima + 1, 'una richiesta sola per ogni prova');
+      const f = await statoFonte(m.ctx, 'vinted');
+      assert.deepEqual([f.stato, f.aperture], ['ferma', giro + 1]);
+      durate.push((f.fino_a!.getTime() - f.aperto_il!.getTime()) / 3600_000);
+      m.orologio.t = f.fino_a!.getTime() + 60_000;
+    }
+    for (const [i, attese] of [12, 24, 48, 96, 168, 168].entries()) assert.ok(Math.abs(durate[i]! - attese) <= attese * 0.06, `stop ${i + 1}: ${durate[i]!.toFixed(1)} ore invece di ${attese}`);
+    const avvisi = m.telegram.di('sendMessage').filter((c) => c.corpo.chat_id === '777').map((c) => String(c.corpo.text));
+    assert.equal(avvisi.length, 3, 'al primo stop, poi ogni tre: non a ogni prova');
+    assert.match(avvisi[1]!, /stop numero 3 di fila/);
+    const sue = await m.db.q<{ testo: string; valori: string[] }>('select testo, valori from notifiche where utente_id = $1', [u]);
+    assert.equal(sue.length, 1, 'una notifica per stop, non per prova');
+    assert.match(sue[0]!.testo, /è fermo/);
     m.vinted.comportamento = 'normale';
-    m.orologio.vai('2026-12-25T12:30:00Z');
-    assert.equal(await m.leggi(), 0);
+    assert.equal(await m.leggi(), 1);
+    assert.equal((await m.db.q('select 1 as c from notifiche where utente_id = $1 and testo like $2', [u, '%ha ripreso%'])).length, 1);
+    // Una ripresa a mano azzera il conto.
+    m.vinted.comportamento = '403'; m.orologio.avanti(600); await m.leggi();
     await riprendiFonte(m.ctx, 'vinted');
+    assert.deepEqual([(await statoFonte(m.ctx, 'vinted')).stato, (await statoFonte(m.ctx, 'vinted')).aperture], ['attiva', 0]);
+  });
+
+  it('se il sito dice quanto aspettare (Retry-After), si aspetta almeno quello', async () => {
+    const u = await m.utente();
+    await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Terrorscape' }) });
+    m.vinted.comportamento = '429';
+    m.vinted.riprovaDopo = String(3 * 86_400);
+    await m.leggi();
+    const f = await statoFonte(m.ctx, 'vinted');
+    assert.ok(f.fino_a!.getTime() - f.aperto_il!.getTime() >= 3 * 86_400_000);
+  });
+
+  it('l\'interruttore di chi gestisce ferma tutti e resta dopo un riavvio; riacceso, si riprende da dove si era', async () => {
+    const u = await m.utente();
+    await salvaRicerca(m.ctx, u, { spec: spec({ nome: 'Terrorscape' }) });
+    await sospendiFonte(m.ctx, 'vinted', 'Lavori in corso');
+    assert.equal(await m.leggi(), 0);
+    const f = await statoFonte(m.ctx, 'vinted');
+    assert.deepEqual([f.stato, f.motivo], ['spenta', 'Lavori in corso']);
+    m.orologio.avanti(7 * 1440);
+    assert.equal((await statoFonte(m.ctx, 'vinted')).stato, 'spenta', 'non scade da solo');
+    await riaccendiFonte(m.ctx, 'vinted');
     assert.equal(await m.leggi(), 1);
   });
 

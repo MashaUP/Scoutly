@@ -1,24 +1,46 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { SearchX } from 'lucide-react';
 import type { Spec } from '../condiviso/tipi.ts';
+import { Visita } from './componenti/avvio.tsx';
 import { Attesa, Bottone, Guasto, Vuoto } from './componenti/base.tsx';
-import { Cornice } from './componenti/cornice.tsx';
+import { Confine } from './componenti/confine.tsx';
+import { Cornice, esci } from './componenti/cornice.tsx';
 import { Dettaglio } from './componenti/dettaglio.tsx';
+import { SenzaCollegamento } from './componenti/fasce.tsx';
 import { Marchio } from './componenti/logo.tsx';
 import { Modulo } from './componenti/modulo.tsx';
 import { Piede, useVersioneNuova } from './componenti/piede.tsx';
-import { Alert, Preferiti } from './pagine/alert.tsx';
-import { Analytics } from './pagine/analytics.tsx';
+import { mettiFuso } from './date.ts';
+import { k, mettiLingua, tr, tx, useLingua } from './lingua.ts';
+import { Alert, Watchlist } from './pagine/alert.tsx';
 import { Benvenuto } from './pagine/benvenuto.tsx';
 import { Dashboard } from './pagine/dashboard.tsx';
-import { Impostazioni } from './pagine/impostazioni.tsx';
-import { Conferma, Disiscrivi, NonCentra, Privacy, Termini } from './pagine/pubbliche.tsx';
+import { ContoFermo, InManutenzione } from './pagine/fermo.tsx';
 import { PaginaRicerca, Ricerche } from './pagine/ricerche.tsx';
 import { conParametri, usePercorso, Vai, vai } from './percorso.tsx';
 import { useDati } from './rete.ts';
+import { mettiTema } from './tema.ts';
 import type { Io, Ricerca, Trovato } from './tipi.ts';
 
-const TITOLI: Record<string, string> = { '': 'Dashboard', ricerche: 'Ricerche', alert: 'Alert', preferiti: 'Preferiti', analytics: 'Analytics', impostazioni: 'Impostazioni', privacy: 'Privacy', termini: 'Condizioni d\'uso' };
+// Le pagine meno frequenti si scaricano solo quando si aprono.
+const Analytics = lazy(async () => ({ default: (await import('./pagine/analytics.tsx')).Analytics }));
+const Impostazioni = lazy(async () => ({ default: (await import('./pagine/impostazioni.tsx')).Impostazioni }));
+const CentroNotifiche = lazy(async () => ({ default: (await import('./pagine/notifiche.tsx')).CentroNotifiche }));
+const Avvio = lazy(async () => ({ default: (await import('./pagine/avvio.tsx')).Avvio }));
+const Guide = lazy(async () => ({ default: (await import('./pagine/guide.tsx')).Guide }));
+const Supporto = lazy(async () => ({ default: (await import('./pagine/supporto.tsx')).Supporto }));
+const Diagnostica = lazy(async () => ({ default: (await import('./pagine/supporto.tsx')).Diagnostica }));
+const Novita = lazy(async () => ({ default: (await import('./pagine/novita.tsx')).Novita }));
+const Condiviso = lazy(async () => ({ default: (await import('./pagine/condiviso.tsx')).Condiviso }));
+const Gestione = lazy(async () => ({ default: (await import('./pagine/gestione.tsx')).Gestione }));
+const Pubblica = lazy(async () => ({ default: (await import('./pagine/pubbliche.tsx')).Pubblica }));
+
+const TITOLI: Record<string, string> = {
+  '': k('Dashboard'), ricerche: k('Ricerche'), alert: k('Alert'), preferiti: k('Watchlist'), analytics: k('Analytics'), impostazioni: k('Impostazioni'), notifiche: k('Notifiche'), avvio: k('Avvio guidato'), guide: k('Guide e aiuto'),
+  supporto: k('Segnala un problema'), diagnostica: k('Diagnostica account'), novita: k('Novità'), condiviso: k('Link condiviso'), gestione: k('Gestione'), privacy: k('Privacy'), cookie: k('Cookie'), termini: k('Condizioni d\'uso'),
+};
+/** Si aprono anche senza conto. */
+const PUBBLICHE = ['conferma', 'disiscrivi', 'a', 'privacy', 'cookie', 'termini'];
 
 function Dentro({ io }: { io: Io }) {
   const { percorso, cerca } = usePercorso();
@@ -30,9 +52,10 @@ function Dentro({ io }: { io: Io }) {
   useEffect(() => {
     if (cerca.has('nuova')) vai(conParametri({ nuova: null }), true);
   }, [cerca]);
+  useEffect(() => { if (sezione === 'admin') vai(percorso.replace('/admin', '/gestione') + location.hash, true); }, [sezione, percorso]);
   useEffect(() => {
     // Con un urgente da guardare la scheda del browser lo dice per prima.
-    document.title = `${io.urgenti ? '🚨 ' : ''}${io.nuovi ? `(${io.nuovi}) ` : ''}${TITOLI[sezione] ?? 'Pagina'} | Scoutly`;
+    document.title = `${io.urgenti ? '🚨 ' : ''}${io.nuovi ? `(${io.nuovi}) ` : ''}${tx(TITOLI[sezione] ?? 'Pagina')} | Scoutly`;
   }, [sezione, io.nuovi, io.urgenti]);
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return undefined;
@@ -48,44 +71,64 @@ function Dentro({ io }: { io: Io }) {
 
   let pagina;
   if (sezione === '') pagina = <Dashboard io={io} nuova={nuova} />;
-  else if (sezione === 'ricerche' && id) pagina = <PaginaRicerca key={id} id={id} apri={apri} modifica={(ricerca) => apriModulo({ ricerca })} />;
-  else if (sezione === 'ricerche') pagina = <Ricerche nuova={nuova} />;
+  else if (sezione === 'ricerche' && id) pagina = <PaginaRicerca key={id} io={io} id={id} apri={apri} modifica={(ricerca) => apriModulo({ ricerca })} />;
+  else if (sezione === 'ricerche') pagina = <Ricerche io={io} nuova={nuova} />;
   else if (sezione === 'alert') pagina = <Alert io={io} apri={apri} />;
-  else if (sezione === 'preferiti') pagina = <Preferiti apri={apri} />;
+  else if (sezione === 'preferiti' || sezione === 'watchlist') pagina = <Watchlist io={io} apri={apri} />;
   else if (sezione === 'analytics') pagina = <Analytics />;
   else if (sezione === 'impostazioni') pagina = <Impostazioni io={io} />;
-  else pagina = <Vuoto icona={SearchX} titolo="Pagina non trovata"><p><Vai a="/">Torna alla dashboard</Vai></p></Vuoto>;
+  else if (sezione === 'notifiche') pagina = <CentroNotifiche />;
+  else if (sezione === 'avvio') pagina = <Avvio io={io} nuova={nuova} />;
+  else if (sezione === 'guide') pagina = <Guide io={io} id={id ?? null} />;
+  else if (sezione === 'supporto') pagina = <Supporto io={io} id={id ?? null} />;
+  else if (sezione === 'novita') pagina = <Novita />;
+  else if (sezione === 'diagnostica') pagina = <Diagnostica io={io} />;
+  else if (sezione === 'condiviso' && id) pagina = <Condiviso codice={id} />;
+  else if (sezione === 'gestione' && io.ruolo !== 'utente') pagina = <Gestione io={io} parte={id ?? null} />;
+  else pagina = <Vuoto icona={SearchX} titolo={tx('Pagina non trovata')}><p><Vai a="/">{tx('Torna alla dashboard')}</Vai></p></Vuoto>;
 
   return (
-    <Cornice io={io} nuova={nuova}>
-      {versione && <div className="nota nota-nuova" role="status"><p>È uscita la versione {versione.version} di Scoutly{versione.notes[0] ? `: ${versione.notes[0]}` : '.'}</p><Bottone piccolo tono="primo" onClick={() => location.reload()}>Ricarica</Bottone></div>}
-      {pagina}
+    <Cornice io={io} nuova={nuova} versione={versione}>
+      <Confine dove={sezione || 'dashboard'} chiave={percorso}><Suspense fallback={<Attesa righe={4} alta />}>{pagina}</Suspense></Confine>
       <Piede io={io} />
-      {modulo && <Modulo io={io} {...modulo} chiudi={() => apriModulo(null)} />}
+      {modulo && <Confine dove="modulo"><Modulo io={io} {...modulo} chiudi={() => apriModulo(null)} /></Confine>}
       {aperto && !modulo && <Dettaglio key={aperto} id={aperto} subitoNo={cerca.has('non-centra')} chiudi={chiudiDettaglio} apri={(t) => vai(sezione === 'alert' && id ? `/alert/${t.id}` : conParametri({ annuncio: t.id }), true)} />}
+      {io.avvio.visita !== null && sezione === '' && !modulo && !aperto && <Visita io={io} />}
     </Cornice>
   );
 }
 
 export function App() {
   const { percorso } = usePercorso();
+  const l = useLingua();
   const [, sezione = '', biglietto] = percorso.split('/');
-  const pubblica = ['conferma', 'disiscrivi', 'a', 'privacy', 'termini'].includes(sezione);
+  const pubblica = PUBBLICHE.includes(sezione);
   const { dati: io, errore, ricarica } = useDati<Io>(pubblica ? null : '/io', 60_000);
   const [fuori, esce] = useState(false);
+  const [chiuso, mettiChiuso] = useState<{ messaggio: string | null; finoA: string | null } | null>(null);
   useEffect(() => {
     const f = (): void => esce(true);
+    const m = (e: Event): void => mettiChiuso((e as CustomEvent<{ messaggio: string | null; finoA: string | null }>).detail);
     window.addEventListener('scoutly:fuori', f);
-    return () => window.removeEventListener('scoutly:fuori', f);
+    window.addEventListener('scoutly:manutenzione', m);
+    return () => { window.removeEventListener('scoutly:fuori', f); window.removeEventListener('scoutly:manutenzione', m); };
   }, []);
-  useEffect(() => { if (pubblica) document.title = `${TITOLI[sezione] ?? 'Scoutly'} | Scoutly`; }, [pubblica, sezione]);
+  useEffect(() => { if (pubblica) document.title = `${tx(TITOLI[sezione] ?? 'Scoutly')} | Scoutly`; }, [pubblica, sezione, l]);
+  // Lingua, tema e fuso sono del conto: aprendo Scoutly da un altro dispositivo si ritrovano.
+  const [linguaConto, temaConto, fuso] = [io?.lingua, io?.tema, io?.fuso];
+  mettiFuso(fuso);
+  useEffect(() => { if (linguaConto) mettiLingua(linguaConto).catch(() => undefined); }, [linguaConto]);
+  useEffect(() => { if (temaConto) mettiTema(temaConto); }, [temaConto]);
 
-  if (sezione === 'conferma' && biglietto) return <Conferma biglietto={biglietto} />;
-  if (sezione === 'disiscrivi' && biglietto) return <Disiscrivi biglietto={biglietto} />;
-  if (sezione === 'a' && biglietto) return <NonCentra biglietto={biglietto} />;
-  if (sezione === 'privacy') return <Privacy />;
-  if (sezione === 'termini') return <Termini />;
-  if (fuori || errore?.stato === 401) return <Benvenuto />;
-  if (io) return <Dentro io={io} />;
-  return <div className="partenza"><Marchio lato={44} />{errore ? <Guasto errore={errore} riprova={ricarica} /> : <Attesa righe={2} />}</div>;
+  let dentro;
+  if (pubblica) dentro = <Pubblica sezione={sezione} biglietto={biglietto ?? null} />;
+  // Le novità si leggono anche senza conto.
+  else if (fuori || errore?.stato === 401) dentro = sezione === 'novita' ? <Novita dentro={false} /> : <Benvenuto />;
+  else if (io?.fermo) dentro = <ContoFermo io={io} esci={esci} />;
+  else if (io?.servizio.stato === 'chiuso' && io.ruolo === 'utente') dentro = <InManutenzione messaggio={tr(io.servizio.messaggio)} finoA={io.servizio.finoA} riprova={ricarica} />;
+  else if (chiuso && (!io || io.ruolo === 'utente')) dentro = <InManutenzione messaggio={tr(chiuso.messaggio)} finoA={chiuso.finoA} riprova={() => { mettiChiuso(null); ricarica(); }} />;
+  else if (io) dentro = <Dentro io={io} />;
+  else dentro = <div className="partenza"><Marchio lato={44} /><SenzaCollegamento />{errore ? <><Guasto errore={errore} riprova={ricarica} /><Bottone tono="lieve" onClick={() => location.reload()}>{tx('Ricarica la pagina')}</Bottone></> : <Attesa righe={2} />}</div>;
+  // Cambiando lingua si ridisegna tutto: ogni frase passa dal dizionario mentre si disegna.
+  return <Confine dove="app" chiave={`${l}${pubblica}`}><Suspense key={l} fallback={<div className="partenza"><Marchio lato={44} /><Attesa righe={2} /></div>}>{dentro}</Suspense></Confine>;
 }

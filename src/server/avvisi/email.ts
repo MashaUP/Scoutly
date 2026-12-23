@@ -1,7 +1,8 @@
-// Email da un Gmail dedicato, con password per le app. Un servizio di invio diverso cambia solo questo file.
+// Da dove partono le email: un servizio via HTTPS se c'è (email-web.ts), altrimenti il Gmail di Scoutly con la password per le app (SMTP).
 
 import nodemailer, { type Transporter } from 'nodemailer';
 import type { Contesto } from '../contesto.ts';
+import { ErroreEmailWeb, spedisciWeb } from './email-web.ts';
 
 export type Messaggio = { a: string; oggetto: string; testo: string; html: string; disiscrivi?: string | null };
 
@@ -26,8 +27,16 @@ export class InvioChiuso extends Error {
   constructor() { super('Su questo server l\'invio di email è chiuso: Scoutly legge la casella ma non può spedire.'); }
 }
 
+/** Le email possono partire davvero da qui? Se no non si mettono nemmeno in fila: un avviso che non può partire non è un avviso perso. */
+export async function postaPronta(ctx: Contesto): Promise<boolean> {
+  const s = await ctx.servizi();
+  return s.emailWeb !== null || (s.gmail !== null && !s.gmailSoloLettura);
+}
+
 export async function spedisci(ctx: Contesto, m: Messaggio): Promise<string> {
-  if ((await ctx.servizi()).gmailSoloLettura) throw new InvioChiuso();
+  const s = await ctx.servizi();
+  if (s.emailWeb) return spedisciWeb(ctx, s.emailWeb, m);
+  if (s.gmailSoloLettura) throw new InvioChiuso();
   const { t, da } = await trasporto(ctx);
   const sicuro = m.disiscrivi?.startsWith('https://') ? m.disiscrivi : null;
   const r = await t.sendMail({
@@ -45,6 +54,7 @@ export async function provaPosta(ctx: Contesto, indirizzo: string, password: str
 
 /** Errori che non passano riprovando: indirizzo inesistente, casella rifiutata. */
 export const rifiutoDefinitivo = (e: unknown): boolean => {
+  if (e instanceof ErroreEmailWeb) return e.definitivo;
   const c = (e as { responseCode?: number }).responseCode;
   return typeof c === 'number' && [510, 511, 512, 550, 551, 553].includes(c);
 };

@@ -166,6 +166,14 @@ export class EbayFinto {
       return json(200, { access_token: `v^1.1#i^1#finto-${this.tokenDati}`, expires_in: 7200, token_type: 'Application Access Token' });
     }
     if (!/^Bearer v\^1\.1#i\^1#finto-\d+$/.test(q.headers.authorization ?? '') || this.comportamento === '401') return errore(401, 1001, 'Invalid access token');
+    // La ricerca per immagine: solo dove eBay dice che c'è, con la foto in base64 nel corpo.
+    if (u.pathname === '/buy/browse/v1/item_summary/search_by_image' && this.comportamento === 'normale') {
+      if (!['EBAY_US', 'EBAY_DE', 'EBAY_GB', 'EBAY_AU'].includes(String(q.headers['x-ebay-c-marketplace-id']))) return errore(400, 12001, 'The marketplace value is invalid');
+      const foto = (JSON.parse(corpo || '{}') as { image?: string }).image ?? '';
+      if (q.method !== 'POST' || Buffer.from(foto, 'base64').length < 60) return errore(400, 12002, 'The image is invalid');
+      const trovati = this.oggetti.slice(0, Number(u.searchParams.get('limit') ?? 50));
+      return json(200, { total: trovati.length, itemSummaries: trovati.map((o) => this.#sommario(o)) });
+    }
     if (q.headers['x-ebay-c-marketplace-id'] !== 'EBAY_IT') return errore(400, 12001, 'The marketplace value is invalid');
     switch (this.comportamento) {
       case '403': return errore(403, 1100, 'Access denied');

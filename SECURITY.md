@@ -1,45 +1,46 @@
 # Sicurezza e dati
 
-## Cosa conserva e per quanto
+Quali dati, perché, per quanto e a chi arrivano: [docs/PRIVACY.md](docs/PRIVACY.md). Qui come sono protetti.
 
-| Dato | Dove | Quanto resta |
-| --- | --- | --- |
-| Nome ed email dell'account Google | database | finché esiste l'account |
-| Ricerche, orari, canali | database | finché esiste l'account |
-| Annunci trovati (titolo, prezzo, marca, taglia, condizione, luogo, foto, link) | database | 30 giorni da quando il marketplace non li mostra più; poi resta solo il numero. Quelli salvati, finché li togli |
-| Annunci di eBay (titolo, prezzo, foto, descrizione) | database | con le chiavi ufficiali, 6 ore dall'ultima lettura come chiede la licenza (poi resta il link); senza chiavi, come gli annunci di Vinted |
-| Descrizioni degli annunci: di Vinted ed eBay lette per le ricerche «nella descrizione», di Subito arrivano con i risultati | database | come l'annuncio; le attese di lettura un giorno |
-| Storico delle modifiche alle ricerche | database | 2 anni |
-| Annunci scartati | database | 7 giorni |
-| Email inoltrate da Subito (facoltative) | casella di Scoutly | 7 giorni dopo la lettura. Nel database solo quanti annunci conteneva |
-| Gruppi Telegram (facoltativi): l'accesso all'account Telegram, il nome su Telegram, i nomi dei gruppi scelti | database; l'accesso cifrato | finché scolleghi: «Scollega» lo chiude anche su Telegram |
-| Messaggi dei gruppi Telegram | database, solo quelli che corrispondono a una ricerca (testo e link, niente autore) | come gli annunci; gli altri messaggi si leggono e non si salvano |
-| Numero di telefono per entrare in Telegram | solo in memoria, 10 minuti | mai nel database |
-| Codici di bot, posta, notifiche, chiavi di eBay, app Telegram | database, cifrati | finché li scolleghi |
-| Errori tecnici, senza dati personali | database | 30 giorni |
-| Copie del database, cifrate | server (7) e GitHub (30 giorni) | si rinnovano da sole |
+## Accesso e ruoli
 
-Su chi vende non conserva niente: né nome, né numero, né profilo.
+- Si entra solo con Google: PKCE, `state` e `nonce`. Scoutly non ha password, quindi non ne conserva e non ne recupera. Le iscrizioni nuove si chiudono da *Gestione › Funzioni*.
+- La sessione è un codice casuale: nel database c'è solo la sua impronta, nel browser un cookie `__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`. In *Impostazioni › Account* si vedono i dispositivi e si chiudono uno per uno.
+- **Tre ruoli:** utente (i suoi dati), moderatore (segnalazioni e panoramica), gestore (tutto). Li controlla il server a ogni richiesta; la pagina si limita a non mostrare i pulsanti.
+- **Il primo gestore** nasce solo dalle variabili d'ambiente (`INITIAL_ADMIN_EMAIL`, `SCOUTLY_GESTORI`): non c'è una pagina o un indirizzo per diventarlo. Gli altri li nomina un gestore. Nessuno cambia il proprio ruolo, e chi è gestore per variabile d'ambiente non si toglie dal pannello.
+- **Verifica in due passaggi** per chi gestisce: codici TOTP (RFC 6238), dieci codici di riserva usa e getta, conferma che scade. Di serie è obbligatoria per ogni modifica dal pannello (`SCOUTLY_2FA_GESTORI`).
+- **Nessuno entra nel conto di un altro:** la funzione non esiste. Il pannello mostra quante ricerche ha una persona, mai cosa cerca.
+- Ogni azione dal pannello finisce in un registro, nella stessa transazione. Nessuna rotta lo modifica.
 
-## Come li protegge
+## Isolamento e richieste
 
-- Codici e chiavi sono cifrati con AES-256-GCM. La chiave (`SCOUTLY_CHIAVE`) sta solo nel file `.env` del server, o in `dati/chiave` a casa.
-- L'accesso con Google usa PKCE, `state` e `nonce`. La sessione è un codice casuale: nel database c'è solo la sua impronta, nel browser un cookie `HttpOnly`, `Secure`, `SameSite=Lax`.
-- Ogni richiesta parte dall'utente della sessione: con l'id di un altro si ottiene «non esiste». C'è una prova che tenta tutte le porte.
-- Le modifiche si accettano solo dalle pagine di Scoutly (controllo di `Origin`). Unica eccezione: le notifiche di eBay in `/api/ebay/notifiche`, a cui Scoutly risponde senza fare niente. La pagina carica solo i propri file (Content-Security-Policy senza eccezioni) più le foto degli annunci, solo da Vinted (`*.vinted.net`), eBay (`*.ebayimg.com`) e Subito (`images.sbito.it`).
-- I link nelle email sono firmati, scadono e valgono per una cosa sola. Nessuno fa qualcosa con la sola apertura: serve un clic.
-- Un indirizzo email riceve solo dopo aver detto sì, e può dire basta per sempre.
-- A casa Scoutly risponde solo a `localhost`, e rifiuta le richieste che arrivano da altri siti aperti nel browser.
-- Gruppi Telegram: l'accesso all'account vale quanto la password di Telegram. È cifrato con la stessa chiave, lo apre solo il lavoro in sottofondo, non compare nel report né nei log. Scoutly chiede a Telegram solo l'elenco delle chat e i messaggi dei gruppi scelti: non scrive, non apre le chat private, non cambia niente nell'account. Al massimo 5 codici l'ora e 5 tentativi per codice. Chi teme di averlo esposto chiude la sessione da Telegram › Impostazioni › Dispositivi.
+- Ogni lettura e ogni modifica parte dall'utente della sessione: con l'id di un altro si ottiene «non esiste». Una prova tenta tutte le porte con due conti.
+- Le modifiche si accettano solo dalle pagine di Scoutly (controllo di `Origin`). Eccezioni, tutte verificate in altro modo: notifiche di eBay in `/api/ebay/notifiche` (risponde senza fare niente) e webhook di WhatsApp (firma HMAC di Meta).
+- Content-Security-Policy senza eccezioni: solo i file di Scoutly, più le foto degli annunci da Vinted (`*.vinted.net`), eBay (`*.ebayimg.com`) e Subito (`images.sbito.it`). Niente cornici da altri siti, niente `Referer`.
+- SQL solo con parametri. I link incollati si accettano solo dai domini dei marketplace e si ricostruiscono: Scoutly non apre indirizzi scelti dagli utenti. Le immagini allegate si riconoscono dal contenuto, non dal nome.
+- Limiti: richieste al minuto per persona e per indirizzo, anteprime all'ora, codici, segnalazioni, link condivisi. Niente CAPTCHA: l'accesso passa da Google.
+- I link nelle email sono firmati, scadono e valgono per una cosa sola; nessuno fa qualcosa con la sola apertura. I link condivisi valgono 30 giorni, si revocano, chiedono di entrare e nel database hanno solo l'impronta.
+- A casa Scoutly risponde solo a `localhost` e rifiuta le richieste che arrivano da altri siti aperti nel browser.
+
+- **Dipendenze:** poche e a versione bloccata; le Actions lanciano `npm audit` a ogni caricamento. Al 23 dicembre 2026 segnala `domutils` (lettere con HTML annidato apposta), che arriva da `mailparser` e non ha ancora una versione corretta compatibile. Scoutly non usa quella parte (`skipHtmlToText`), e una prova manda una lettera così.
+
+## Segreti
+
+- Le chiavi dei servizi scritte dalla pagina sono cifrate con AES-256-GCM. La chiave (`SCOUTLY_CHIAVE`) sta solo nelle variabili del server, o in `dati/chiave` a casa. Non tornano mai alla pagina.
+- **Copie di sicurezza:** compresse e cifrate con una chiave ricavata da `SCOUTLY_CHIAVE`, provate una volta alla settimana ripristinandole altrove. Senza quella chiave non si aprono: tienila in un gestore di password.
+- **Gruppi Telegram:** l'accesso all'account vale quanto la password di Telegram. È cifrato, lo apre solo il lavoro in sottofondo, non compare nel report né nei registri. Al massimo 5 codici l'ora e 5 tentativi per codice. Chi teme di averlo esposto chiude la sessione da Telegram › Impostazioni › Dispositivi.
+- Registri tecnici, report ed errori non contengono indirizzi, titoli, parole cercate o chiavi. Ogni richiesta ha un numero (`x-request-id`) per ritrovarla.
+- `npm run check` ferma la pubblicazione se nel repository compare qualcosa che somiglia a una chiave. Il webhook di Discord sta solo nei segreti di GitHub.
 
 ## Cosa non fa mai
 
-- Non chiede e non conserva password di marketplace. Per eBay usa le chiavi dell'interfaccia ufficiale, non un account. Per i gruppi Telegram la password della verifica in due passaggi serve solo per entrare e non si conserva.
-- Non aggira blocchi, CAPTCHA o limiti: si ferma. Niente proxy e niente browser mascherati; `npm run check` lo controlla.
-- Rispetta il robots.txt di Vinted e di Subito. Quello di eBay vieta ai programmi la pagina dei risultati: Scoutly la legge lo stesso, per scelta di chi lo gestisce (`docs/SITE_NOTES.md`).
-- Non compra, non scrive a chi vende, non modifica niente sui marketplace né nei gruppi Telegram: legge e basta.
+- Non chiede e non conserva password di marketplace. Per eBay usa le chiavi dell'interfaccia ufficiale, non un account.
+- Non aggira blocchi, CAPTCHA o limiti: si ferma e aspetta. Niente browser mascherati, niente servizi che risolvono verifiche, niente proxy nel codice; `npm run check` lo controlla. Un proxy autorizzato si imposta solo con le variabili standard di Node, e il pannello dice se c'è.
+- Non usa le interfacce interne di Subito e di Wallapop.
+- Rispetta il robots.txt di Vinted e di Subito. Quello di eBay vieta ai programmi la pagina dei risultati: senza chiavi Scoutly la legge lo stesso, per scelta di chi lo gestisce ([docs/SITE_NOTES.md](docs/SITE_NOTES.md)).
+- Non compra, non scrive a chi vende, non modifica niente sui marketplace né nei gruppi Telegram.
 - Non manda dati a servizi di statistica o pubblicità.
 
 ## Segnalare un problema
 
-Apri una segnalazione nel repository, oppure scrivi su [Discord](https://discord.gg/EPsbQCuAkx) se riguarda la sicurezza chiedendo un messaggio privato. Non incollare codici, password o il file `.env`: il report di Scoutly non li contiene.
+Apri una segnalazione nel repository, oppure scrivi su [Discord](https://discord.gg/EPsbQCuAkx) chiedendo un messaggio privato se riguarda la sicurezza. Non incollare codici, password o il file `.env`: il report di Scoutly non li contiene.

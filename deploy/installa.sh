@@ -73,6 +73,6 @@ cat <<'FINE'
 
 Fatto. Tre cose da fare adesso:
   1. Salva il file .env nel tuo gestore di password: senza, le copie non si aprono.
-  2. Entra nella pagina con la tua email e apri Impostazioni > Gestione: bot di Telegram e posta.
+  2. Entra nella pagina con la tua email e apri Gestione > Collegamenti: bot di Telegram e posta.
   3. Prova la lettura di Vinted da questa macchina: ./deploy/prova-vinted.sh terrorscape
 FINE

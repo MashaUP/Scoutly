@@ -27,7 +27,7 @@ describe('Una ricerca dall\'inizio alla fine', () => {
     await pagina.getByRole('button', { name: 'Air Force 1' }).click();
     assert.equal(await pagina.getByText('Sembra qualcosa per «Air Force 1», non l\'oggetto').isVisible(), true);
     await p.entra(pagina);
-    await pagina.getByRole('heading', { name: 'Si parte da qui' }).waitFor();
+    await pagina.getByRole('heading', { name: /Si parte da qui|Ti manca poco/ }).waitFor();
     const biscotti = await pagina.context().cookies();
     assert.deepEqual(biscotti.map((b) => [b.name, b.httpOnly, b.sameSite]), [['scoutly', true, 'Lax']]);
   });
@@ -39,7 +39,7 @@ describe('Una ricerca dall\'inizio alla fine', () => {
     const f = pagina.getByRole('dialog', { name: 'Nuova ricerca' });
     assert.equal(await f.getByLabel('Cosa cerchi').inputValue(), 'Terrorscape');
     assert.equal(await f.getByLabel('Prezzo massimo').inputValue(), '60');
-    await f.getByRole('button', { name: 'Mostra l\'anteprima' }).click();
+    await f.getByRole('button', { name: 'Anteprima risultati' }).click();
     await f.getByRole('button', { name: 'Risultati individuati 6' }).waitFor({ timeout: 15_000 });
     for (const nome of ['Corrispondenze precise 3', 'Corrispondenze parziali 1', 'Risultati esclusi 2']) assert.equal(await f.getByRole('button', { name: nome }).isVisible(), true, nome);
     assert.equal(await f.getByText('Vinted ha mostrato anche 2 annunci che non nominano «Terrorscape»').isVisible(), true);
@@ -78,7 +78,7 @@ describe('Una ricerca dall\'inizio alla fine', () => {
   });
 
   it('esce un annuncio: arriva l\'email e il menu mostra «+1», come su Vinted', async () => {
-    await pagina.getByRole('link', { name: 'Dashboard' }).first().click();
+    await pagina.getByRole('link', { name: 'Dashboard', exact: true }).first().click();
     p.vinted.annunci = [{ id: 8_200_000_001, titolo: 'Terrorscape nuovo sigillato', prezzo: 52, foto: FOTO }, { id: 8_200_000_002, titolo: 'Portachiavi Terrorscape', prezzo: 8, foto: FOTO }, { id: 8_200_000_003, titolo: 'Terrorscape artbook', prezzo: 25, foto: FOTO }, ...p.vinted.annunci];
     p.orologio.t = (await p.db.uno<{ q: Date }>('select min(prossimo_il) as q from piani'))!.q.getTime() + 1000;
     const fine = Date.now() + 15_000;
@@ -144,11 +144,11 @@ describe('Una ricerca dall\'inizio alla fine', () => {
     await f.getByRole('button', { name: 'Salvato' }).waitFor();
     await pagina.goBack();
     await f.waitFor({ state: 'detached' });
-    await pagina.getByRole('link', { name: 'Preferiti' }).first().click();
+    await pagina.getByRole('link', { name: 'Watchlist' }).first().click();
     await pagina.getByRole('article', { name: 'Terrorscape nuovo sigillato' }).waitFor();
   });
 
-  it('modifica, pausa ed elimina', async () => {
+  it('modifica, pausa, cestino e ripresa', async () => {
     await pagina.getByRole('link', { name: 'Ricerche' }).first().click();
     await pagina.getByRole('switch', { name: 'Terrorscape attiva' }).click();
     await pagina.getByText('In pausa', { exact: true }).waitFor();
@@ -174,7 +174,26 @@ describe('Una ricerca dall\'inizio alla fine', () => {
     await pagina.getByRole('button', { name: 'Elimina' }).click();
     await pagina.getByRole('dialog').getByRole('button', { name: 'Elimina' }).click();
     await pagina.getByText('Ancora nessuna ricerca').waitFor();
-    assert.equal((await p.db.uno<{ n: number }>('select (select count(*) from ricerche)::int + (select count(*) from riscontri)::int as n'))!.n, 0);
+    // Va nel cestino con tutti i suoi annunci: si riprende com'era, in pausa. Solo svuotarlo cancella davvero.
+    const conto = async (): Promise<number> => (await p.db.uno<{ n: number }>('select (select count(*) from ricerche)::int + (select count(*) from riscontri)::int as n'))!.n;
+    const prima = await conto();
+    assert.ok(prima > 1);
+    await pagina.getByRole('tab', { name: 'Cestino' }).click();
+    await pagina.getByRole('button', { name: 'Riprendi' }).click();
+    await pagina.getByText('Ripresa: ricomincia a guardare').waitFor();
+    await pagina.getByText('Il cestino è vuoto').waitFor();
+    assert.equal(await conto(), prima);
+    await pagina.getByRole('tab', { name: 'Ricerche' }).click();
+    await pagina.locator('.ricerca-link').click();
+    await pagina.getByRole('button', { name: 'Elimina' }).click();
+    await pagina.getByRole('dialog').getByRole('button', { name: 'Elimina' }).click();
+    await pagina.getByRole('tab', { name: 'Cestino' }).click();
+    await pagina.getByRole('button', { name: 'Svuota il cestino' }).click();
+    await pagina.getByRole('dialog').getByRole('button', { name: 'Svuota' }).click();
+    await pagina.getByText('Cestino svuotato').waitFor();
+    // Resta solo l'annuncio salvato, che la watchlist tiene anche senza la sua ricerca.
+    assert.deepEqual(await p.db.q(`select a.titolo, q.speciale from riscontri r join annunci a on a.id = r.annuncio_id join ricerche q on q.id = r.ricerca_id`), [{ titolo: 'Terrorscape nuovo sigillato', speciale: 'seguiti' }]);
+    assert.equal((await p.db.uno<{ n: number }>('select count(*)::int as n from ricerche where speciale is null'))!.n, 0);
   });
 
   it('ricerca da link: i filtri di Vinted si leggono e si vedono', async () => {
@@ -185,7 +204,7 @@ describe('Una ricerca dall\'inizio alla fine', () => {
     await f.getByLabel('Link di una ricerca Vinted').fill('https://www.vinted.it/items/123-felpa');
     await f.getByText('È il link di un annuncio. Serve quello della pagina dei risultati').waitFor();
     await f.getByLabel('Link di una ricerca Vinted').fill('https://www.vinted.it/catalog?brand_ids[]=53&price_to=20&currency=EUR&search_start_type=typed');
-    await f.getByRole('button', { name: 'Mostra l\'anteprima' }).click();
+    await f.getByRole('button', { name: 'Anteprima risultati' }).click();
     await f.getByText('Filtri letti da Vinted: Nike').waitFor({ timeout: 15_000 });
     await f.getByRole('button', { name: 'Corrispondenze precise 1' }).waitFor();
     await f.getByRole('button', { name: 'Attiva la ricerca' }).click();

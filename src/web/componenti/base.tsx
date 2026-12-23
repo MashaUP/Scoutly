@@ -4,6 +4,7 @@ import { X, type LucideIcon } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode } from 'react';
 import { elenco } from '../../condiviso/testo.ts';
 import type { Errore } from '../rete.ts';
+import { tr, tx } from '../lingua.ts';
 
 type Tono = 'primo' | 'secondo' | 'lieve' | 'pericolo';
 export function Bottone({ tono = 'secondo', icona: I, carica = false, piccolo = false, children, className = '', ...altro }: { tono?: Tono; icona?: LucideIcon; carica?: boolean; piccolo?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -57,7 +58,7 @@ export function Parole({ id, valori, cambia, segnaposto, descritto }: { id: stri
   const aggiungi = (grezzo: string): void => { const n = elenco([...valori, ...elenco(grezzo)]); if (n.length !== valori.length) cambia(n); imposta(''); };
   return (
     <div className="parole">
-      {valori.map((v) => <span key={v} className="parola">{v}<button type="button" aria-label={`Togli ${v}`} onClick={() => cambia(valori.filter((x) => x !== v))}><X size={14} aria-hidden="true" /></button></span>)}
+      {valori.map((v) => <span key={v} className="parola">{v}<button type="button" aria-label={tx('Togli {0}', v)} onClick={() => cambia(valori.filter((x) => x !== v))}><X size={14} aria-hidden="true" /></button></span>)}
       <input id={id} value={t} placeholder={valori.length ? '' : segnaposto} aria-describedby={descritto} autoComplete="off" maxLength={80}
         onChange={(e) => { if (/[,;]/.test(e.target.value)) aggiungi(e.target.value); else imposta(e.target.value); }}
         onKeyDown={(e) => {
@@ -86,7 +87,7 @@ export function Linguette<T extends string>({ voci, scelta, cambia, nome }: { vo
           const n = (i + d + voci.length) % voci.length;
           cambia(voci[n]!.id);
           (e.currentTarget.parentElement!.children[n] as HTMLElement).focus();
-        }}>{v.nome}{v.numero !== undefined && <span className="linguetta-numero">{v.numero}</span>}</button>
+        }}>{tx(v.nome)}{v.numero !== undefined && <span className="linguetta-numero">{v.numero}</span>}</button>
       ))}
     </div>
   );
@@ -107,7 +108,7 @@ export function Finestra({ titolo, chiudi, larga = false, children, piede }: { t
   return (
     <dialog ref={r} tabIndex={-1} className={`finestra${larga ? ' finestra-larga' : ''}`} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); chiudi(); }} onMouseDown={(e) => { if (e.target === r.current) chiudi(); }}>
       <div className="finestra-dentro">
-        <header><h2 id={id}>{titolo}</h2><button type="button" className="icona-sola" aria-label="Chiudi" onClick={chiudi}><X size={20} aria-hidden="true" /></button></header>
+        <header><h2 id={id}>{titolo}</h2><button type="button" className="icona-sola" aria-label={tx('Chiudi')} onClick={chiudi}><X size={20} aria-hidden="true" /></button></header>
         <div className="finestra-corpo">{children}</div>
         {piede && <footer>{piede}</footer>}
       </div>
@@ -120,10 +121,10 @@ export function Vuoto({ icona: I, titolo, children }: { icona: LucideIcon; titol
 }
 
 export function Guasto({ errore, riprova }: { errore: Errore; riprova: () => void }) {
-  return <div className="nota nota-male" role="alert"><p>{errore.message}</p><Bottone piccolo onClick={riprova}>Riprova</Bottone></div>;
+  return <div className="nota nota-male" role="alert"><p>{tr(errore.message)}</p><Bottone piccolo onClick={riprova}>{tx('Riprova')}</Bottone></div>;
 }
 
-export const Attesa = ({ righe = 3, alta = false }: { righe?: number; alta?: boolean }) => <div className="attesa" aria-busy="true" aria-label="Carico">{Array.from({ length: righe }, (_, i) => <span key={i} className={alta ? 'attesa-alta' : ''} />)}</div>;
+export const Attesa = ({ righe = 3, alta = false }: { righe?: number; alta?: boolean }) => <div className="attesa" aria-busy="true" aria-label={tx('Carico')}>{Array.from({ length: righe }, (_, i) => <span key={i} className={alta ? 'attesa-alta' : ''} />)}</div>;
 
 // ── Messaggi brevi ───────────────────────────────────────────────────────────────────────────────────────────
 
@@ -146,7 +147,7 @@ export function ConMessaggi({ children }: { children: ReactNode }) {
     <Messaggi.Provider value={valore}>
       {children}
       <div className="messaggi" role="status" aria-live="polite">
-        {voci.map((v) => <div key={v.id} className={`messaggio${v.male ? ' messaggio-male' : ''}`}><span>{v.testo}</span>{v.azione && <button type="button" onClick={() => { v.azione!.fai(); togli(v.id); }}>{v.azione.nome}</button>}<button type="button" className="icona-sola" aria-label="Chiudi" onClick={() => togli(v.id)}><X size={16} aria-hidden="true" /></button></div>)}
+        {voci.map((v) => <div key={v.id} className={`messaggio${v.male ? ' messaggio-male' : ''}`}><span>{v.testo}</span>{v.azione && <button type="button" onClick={() => { v.azione!.fai(); togli(v.id); }}>{v.azione.nome}</button>}<button type="button" className="icona-sola" aria-label={tx('Chiudi')} onClick={() => togli(v.id)}><X size={16} aria-hidden="true" /></button></div>)}
       </div>
     </Messaggi.Provider>
   );
@@ -158,7 +159,7 @@ export function useAzione(): { occupato: string | null; fai: <T>(chiave: string,
   const [occupato, imposta] = useState<string | null>(null);
   const fai = useCallback(async <T,>(chiave: string, lavoro: () => Promise<T>, bene?: string): Promise<T | undefined> => {
     imposta(chiave);
-    try { const r = await lavoro(); if (bene) di(bene); return r; } catch (e) { di((e as Error).message, { male: true }); return undefined; } finally { imposta(null); }
+    try { const r = await lavoro(); if (bene) di(bene); return r; } catch (e) { di(tr((e as Error).message), { male: true }); return undefined; } finally { imposta(null); }
   }, [di]);
   return { occupato, fai };
 }
