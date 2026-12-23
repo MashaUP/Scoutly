@@ -1,4 +1,4 @@
-import { BellOff, ClipboardCopy, Copy, Download, ExternalLink, FileUp, LogOut, MonitorSmartphone, Play, Rocket, Trash2 } from 'lucide-react';
+import { BellOff, ClipboardCopy, Copy, Download, ExternalLink, FileUp, LogOut, MonitorSmartphone, Play, Rocket, ShieldCheck, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { SceltaLingua, SceltaTema, salvaAspetto } from '../componenti/aspetto.tsx';
 import { salvaAvvio } from '../componenti/avvio.tsx';
@@ -298,12 +298,12 @@ function Informazioni() {
 export function Impostazioni({ io }: { io: Io }) {
   const { ancora } = usePercorso();
   const voci: { id: Scheda; nome: string }[] = [{ id: 'avvisi', nome: tx('Avvisi') }, { id: 'orari', nome: tx('Orari') }, { id: 'marketplace', nome: tx('Marketplace') }, { id: 'aspetto', nome: tx('Lingua e aspetto') }, { id: 'account', nome: tx('Account') }, { id: 'informazioni', nome: tx('Informazioni') }];
-  // «Gestione» adesso ha il suo pannello: i link vecchi ci portano.
+  // «Gestione» adesso ha il suo pannello: i link vecchi ci portano, e il pulsante in alto è dove fino alla 0.6.0 c'era la scheda.
   useEffect(() => { if (ancora === 'gestione' && io.ruolo !== 'utente') vai('/gestione/collegamenti', true); }, [ancora, io.ruolo]);
   const scheda = ancora === 'due-fattori' ? 'account' : ancora === 'subito' || ancora === 'telegram' ? 'marketplace' : voci.find((v) => v.id === ancora)?.id ?? 'avvisi';
   return (
     <>
-      <Testata titolo={tx('Impostazioni')} />
+      <Testata titolo={tx('Impostazioni')}>{io.ruolo !== 'utente' && <Vai a="/gestione" className="bottone bottone-secondo"><ShieldCheck size={18} aria-hidden="true" /><span>{tx('Gestione')}</span></Vai>}</Testata>
       <Linguette nome={tx('Impostazioni')} voci={voci} scelta={scheda} cambia={(s) => vai(`/impostazioni#${s}`, true)} />
       <div className="blocchi">
         {scheda === 'avvisi' && <Avvisi io={io} />}

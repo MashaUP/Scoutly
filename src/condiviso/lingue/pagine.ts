@@ -693,4 +693,8 @@ export const PAGINE: readonly Riga[] = [
   ['almeno un quarto sotto il prezzo di mezzo', 'at least a quarter below the median price', 'au moins un quart sous le prix médian', 'mindestens ein Viertel unter dem mittleren Preis'],
   ['annunci scesi di prezzo', 'listings that dropped in price', 'annonces en baisse de prix', 'Anzeigen mit gesunkenem Preis'],
   ['Prezzi bassi', 'Low prices', 'Prix bas', 'Niedrige Preise'],
+  ['Questa pagina è di chi gestisce Scoutly', 'This page is for the operator of Scoutly', 'Cette page est réservée à l’administrateur de Scoutly', 'Diese Seite ist dem Betreiber von Scoutly vorbehalten'],
+  ['Sei entrato con {0}, che non è tra i gestori.', 'You are signed in with {0}, which is not one of the operators.', 'Vous êtes connecté avec {0}, qui ne fait pas partie des administrateurs.', 'Sie sind mit {0} angemeldet; diese Adresse gehört nicht zu den Betreibern.'],
+  ['Se lo gestisci tu, entra con l\'altra email. Oppure aggiungi questa alla variabile <0>SCOUTLY_GESTORI</0> del server, dopo una virgola, e riavvialo.', 'If you are the operator, sign in with the other email. Or add this one to the server’s <0>SCOUTLY_GESTORI</0> variable, after a comma, and restart it.', 'Si c’est vous qui l’administrez, entrez avec l’autre e-mail. Ou ajoutez celui-ci à la variable <0>SCOUTLY_GESTORI</0> du serveur, après une virgule, puis redémarrez-le.', 'Wenn Sie der Betreiber sind, melden Sie sich mit der anderen E-Mail an. Oder ergänzen Sie diese nach einem Komma in der Servervariable <0>SCOUTLY_GESTORI</0> und starten Sie den Server neu.'],
+  ['Entra con un\'altra email', 'Sign in with another email', 'Entrer avec un autre e-mail', 'Mit einer anderen E-Mail anmelden'],
 ];

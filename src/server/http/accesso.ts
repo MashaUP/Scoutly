@@ -95,11 +95,21 @@ export const conVerifica = (ctx: Contesto): MiddlewareHandler<Variabili> => asyn
 /** Il ruolo di una persona: chi è nell'elenco delle variabili d'ambiente è sempre gestore; per gli altri decide il pannello. */
 export const ruoloDi = (ctx: Contesto, email: string, scelto: string | null): Ruolo => (ctx.cfg.gestori.includes(email.toLowerCase()) ? 'gestore' : (scelto as Ruolo | null) ?? 'utente');
 
-/** All'avvio: se l'elenco dei gestori è cambiato, i ruoli si aggiornano senza aspettare il prossimo accesso. */
+/** Chi gestisce di diritto e può entrare: è nell'elenco delle variabili, oppure ha avuto il ruolo dal pannello. */
+const GESTISCE = `sospeso_il is null and cestinato_il is null and (lower(email) = any($1::text[]) or ruolo_scelto = 'gestore')`;
+
+/**
+ * All'avvio: se l'elenco dei gestori è cambiato, i ruoli si aggiornano senza aspettare il prossimo accesso.
+ * Un elenco che manca, o che non corrisponde a nessun account, non toglie il pannello a chi lo aveva: Scoutly resterebbe senza nessuno
+ * che lo gestisce, e dalla pagina non si potrebbe più sistemare niente. Appena c'è un gestore di diritto, gli altri smettono.
+ */
 export async function allineaRuoli(ctx: Contesto): Promise<void> {
   if (ctx.cfg.modo === 'casa') return;
-  await ctx.db.q(`update utenti set ruolo = case when lower(email) = any($1::text[]) then 'gestore' else coalesce(ruolo_scelto, 'utente') end
-    where ruolo is distinct from case when lower(email) = any($1::text[]) then 'gestore' else coalesce(ruolo_scelto, 'utente') end`, [ctx.cfg.gestori]);
+  const giusto = `case when lower(email) = any($1::text[]) then 'gestore' else coalesce(ruolo_scelto, 'utente') end`;
+  await ctx.db.q(`update utenti set ruolo = ${giusto} where ruolo is distinct from ${giusto} and (ruolo <> 'gestore' or exists (select 1 from utenti where ${GESTISCE}))`, [ctx.cfg.gestori]);
+  const n = (await ctx.db.uno<{ persone: number; gestori: number; diritto: number }>(`select count(*)::int as persone, count(*) filter (where ruolo = 'gestore')::int as gestori, count(*) filter (where ${GESTISCE})::int as diritto from utenti`, [ctx.cfg.gestori]))!;
+  if (n.persone && !n.gestori) scrivi('avviso', 'accesso', 'Nessun account gestisce Scoutly: metti in SCOUTLY_GESTORI l\'email con cui entri e riavvia.');
+  else if (n.gestori && !n.diritto) scrivi('avviso', 'accesso', 'SCOUTLY_GESTORI non corrisponde a nessun account: chi gestiva continua a farlo. Metti lì la sua email.');
 }
 
 // ── Google ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -152,8 +162,10 @@ export async function tornaDaGoogle(ctx: Contesto, c: Context): Promise<Response
 
   const email = io.email.toLowerCase();
   const ora = ctx.ora();
-  const gia = await ctx.db.uno<{ id: string; ruolo_scelto: string | null }>('select id, ruolo_scelto from utenti where google_sub = $1', [io.sub]);
-  const ruolo = ruoloDi(ctx, email, gia?.ruolo_scelto ?? null);
+  const gia = await ctx.db.uno<{ id: string; ruolo: Ruolo; ruolo_scelto: string | null }>('select id, ruolo, ruolo_scelto from utenti where google_sub = $1', [io.sub]);
+  let ruolo = ruoloDi(ctx, email, gia?.ruolo_scelto ?? null);
+  // L'unico che gestisce resta tale anche rientrando: vedi allineaRuoli.
+  if (gia?.ruolo === 'gestore' && ruolo !== 'gestore' && !(await ctx.db.uno(`select 1 as c from utenti where id <> $2 and ${GESTISCE} limit 1`, [ctx.cfg.gestori, gia.id]))) ruolo = 'gestore';
   // Chi gestisce entra sempre, anche con le iscrizioni chiuse: altrimenti potrebbe restare fuori da casa sua.
   if (!gia && ruolo !== 'gestore' && !(await accesa(ctx, 'REGISTRATION_ENABLED'))) { scrivi('info', 'accesso', 'Iscrizione rifiutata: sono chiuse'); return c.redirect('/?accesso=chiuse'); }
   const u = (await ctx.db.uno<{ id: string; nuovo: boolean }>(`insert into utenti (google_sub, email, nome, ruolo, ultimo_accesso, lingua) values ($1, $2, $3, $4, $5, $6)

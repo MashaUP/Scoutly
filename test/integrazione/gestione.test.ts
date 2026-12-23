@@ -34,6 +34,8 @@ const ROTTE_GESTORE: [string, string, unknown?][] = [
   ['POST', '/api/gestione/comunicazioni', { titolo: 'x' }], ['POST', '/api/gestione/manutenzioni', {}], ['PUT', '/api/gestione/conservazione', {}], ['GET', '/api/gestione/consumi'], ['POST', '/api/gestione/falliti/riprova', {}],
 ];
 
+const ruoloSalvato = async (x: Mondo, id: string): Promise<string> => (await x.db.uno<{ ruolo: string }>('select ruolo from utenti where id = $1', [id]))!.ruolo;
+
 describe('Ruoli', () => {
   it('chi non gestisce non apre niente, nemmeno chiamando le rotte a mano; il moderatore vede solo segnalazioni e panoramica', async () => {
     for (const [me, p, c] of [...ROTTE_GESTORE, ['GET', '/api/gestione/panoramica'], ['GET', '/api/gestione/segnalazioni']] as [string, string, unknown?][]) assert.equal((await utente(me, p, c)).stato, 403, `utente ${me} ${p}`);
@@ -55,17 +57,48 @@ describe('Ruoli', () => {
       const a = await x.utente('Prima', { email: 'prima@prova.it' }).catch(async () => { const id = await x.utente('Prima'); await x.db.q(`update utenti set email = 'prima@prova.it' where id = $1`, [id]); return id; });
       const b = await x.utente('Bea');
       await allineaRuoli(x.ctx);
-      const ruoloDi = async (id: string): Promise<string> => (await x.db.uno<{ ruolo: string }>('select ruolo from utenti where id = $1', [id]))!.ruolo;
-      assert.deepEqual([await ruoloDi(a), await ruoloDi(b)], ['gestore', 'utente']);
+      assert.deepEqual([await ruoloSalvato(x, a), await ruoloSalvato(x, b)], ['gestore', 'utente']);
       const io = await naviga(x, a);
       assert.equal((await io('POST', `/api/gestione/persone/${b}/ruolo`, { ruolo: 'moderatore' })).stato, 200);
       await allineaRuoli(x.ctx);
-      assert.equal(await ruoloDi(b), 'moderatore');
+      assert.equal(await ruoloSalvato(x, b), 'moderatore');
       const c = await x.utente('Cino', { ruolo: 'gestore', ruolo_scelto: 'gestore' });
       const lui = await naviga(x, c);
       const no = await lui('POST', `/api/gestione/persone/${a}/ruolo`, { ruolo: 'utente' });
       assert.equal(no.stato, 409, 'chi è gestore per variabile d\'ambiente si cambia solo da lì');
       assert.equal((await lui('POST', `/api/gestione/persone/${c}/sospendi`, { motivo: 'x' })).stato, 409, 'non ci si chiude fuori da soli');
+    } finally { await x.chiudi(); }
+  });
+
+  it('un riavvio non toglie il pannello all\'unica persona che lo gestisce, anche se l\'elenco manca o non le corrisponde', async () => {
+    // Come su Railway il 23/12/2026: fino alla 0.6.0 il ruolo si decideva all'accesso e restava, e nelle variabili quell'email non c'era più.
+    for (const elenco of ['', 'scritta-male@prova.it']) {
+      const x = await mondo({ env: { SCOUTLY_GESTORI: elenco } });
+      try {
+        const [a, b] = [await x.utente('Andrea', { ruolo: 'gestore' }), await x.utente('Bea')];
+        await allineaRuoli(x.ctx);
+        assert.deepEqual([await ruoloSalvato(x, a), await ruoloSalvato(x, b)], ['gestore', 'utente'], elenco || 'elenco vuoto');
+      } finally { await x.chiudi(); }
+    }
+  });
+
+  it('se gestisce un altro account attivo, chi non è più nell\'elenco smette', async () => {
+    const x = await mondo({ env: { SCOUTLY_GESTORI: 'nuovo@prova.it' } });
+    try {
+      const [vecchio, nuovo, scelto] = [await x.utente('Vecchio', { ruolo: 'gestore' }), await x.utente('Nuovo'), await x.utente('Scelto', { ruolo: 'gestore' })];
+      // L'account dell'elenco c'è ma è sospeso: non può entrare, quindi non conta.
+      await x.db.q(`update utenti set email = 'nuovo@prova.it', sospeso_il = now() where id = $1`, [nuovo]);
+      await allineaRuoli(x.ctx);
+      assert.deepEqual([await ruoloSalvato(x, vecchio), await ruoloSalvato(x, scelto)], ['gestore', 'gestore']);
+      await x.db.q('update utenti set sospeso_il = null where id = $1', [nuovo]);
+      await allineaRuoli(x.ctx);
+      assert.deepEqual([await ruoloSalvato(x, vecchio), await ruoloSalvato(x, nuovo), await ruoloSalvato(x, scelto)], ['utente', 'gestore', 'utente']);
+      // Lo stesso con un gestore nominato dal pannello e nessuno nell'elenco.
+      await x.db.q(`update utenti set ruolo = 'gestore', ruolo_scelto = 'gestore' where id = $1`, [scelto]);
+      await x.db.q(`update utenti set ruolo = 'gestore' where id = $1`, [vecchio]);
+      await x.db.q('delete from utenti where id = $1', [nuovo]);
+      await allineaRuoli(x.ctx);
+      assert.deepEqual([await ruoloSalvato(x, vecchio), await ruoloSalvato(x, scelto)], ['utente', 'gestore']);
     } finally { await x.chiudi(); }
   });
 });

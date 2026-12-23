@@ -1,6 +1,8 @@
 // Il messaggio su Discord delle GitHub Actions: cosa dice, cosa non dice mai, e come reagisce agli errori.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 // @ts-expect-error lo script è JavaScript semplice, senza tipi: gira nelle Actions senza installare niente.
 import * as discord from '../../scripts/discord.mjs';
@@ -10,20 +12,31 @@ const { messaggio, manda, eWebhook } = discord as { messaggio: (tipo: string, d:
 const URL_FINTO = ['https://discord.com/api', 'webhooks', '123456789', 'Finto-segreto_abc'].join('/');
 
 describe('Discord dalle GitHub Actions', () => {
-  it('release, versione nuova, deployment ed errori: un messaggio per ognuno, mai una menzione', () => {
+  it('la release, un deployment fallito e un workflow fallito: un messaggio per ognuno, mai una menzione', () => {
     const casi: [string, object, RegExp][] = [
-      ['release', { tag: 'v0.7.0', nome: 'Scoutly 0.7.0', testo: 'Pannello, lingue, temi.' }, /^Scoutly 0\.7\.0$/], ['versione', { versione: '0.7.0', prima: '0.6.0', note: ['Quattro lingue', 'Tema scuro'] }, /^Scoutly 0\.7\.0: pubblicazione in corso$/],
-      ['deployment', { stato: 'success', online: '0.7.0' }, /è online$/], ['deployment', { stato: 'failure' }, /non è riuscito/], ['errore', { workflow: 'CI', conclusione: 'failure', ramo: 'main', titolo: 'Sistema il lettore' }, /«CI» non è riuscito/],
+      ['release', { tag: 'v0.7.0', nome: 'Scoutly 0.7.0', testo: 'Pannello, lingue, temi.' }, /^Scoutly 0\.7\.0$/],
+      ['deployment', { stato: 'failure' }, /non è riuscito/], ['errore', { workflow: 'CI', conclusione: 'failure', ramo: 'main', titolo: 'Sistema il lettore' }, /«CI» non è riuscito/],
     ];
     for (const [tipo, d, titolo] of casi) { const m = messaggio(tipo, d)!; assert.match(m.embeds[0]!.title, titolo); assert.deepEqual(m.allowed_mentions, { parse: [] }); }
-    assert.equal(messaggio('versione', { versione: '0.7.0', prima: '0.6.0', note: ['Quattro lingue', 'Tema scuro'] })!.embeds[0]!.description, '• Quattro lingue\n• Tema scuro');
+    assert.equal(messaggio('release', { tag: 'v0.7.0', nome: '', testo: 'Pannello.' })!.embeds[0]!.title, 'Scoutly v0.7.0');
+  });
+  it('l\'annuncio parte alla pubblicazione della release e mai al caricamento dei file', () => {
+    const letto = (f: string): string => readFileSync(join(import.meta.dirname, '../../.github/workflows', f), 'utf8');
+    // Quando parte ogni workflow: le righe tra «on:» e il blocco dopo.
+    const quando = (f: string): string => /^on:\n((?:[ #].*\n|\n)*)/m.exec(letto(f))![1]!;
+    assert.doesNotMatch(quando('discord.yml'), /^ {2}(?:push|release|schedule):/m);
+    assert.match(quando('release.yml'), /^ {2}release:\n {4}types: \[published\]/m);
+    assert.match(letto('release.yml'), /discord\.mjs release/);
+    for (const f of ['ci.yml', 'server.yml', 'discord.yml']) assert.doesNotMatch(letto(f), /discord\.mjs (?:release|versione)/, f);
+    // Con un deployment riuscito il workflow non parte proprio.
+    assert.match(letto('discord.yml'), /fromJSON\('\["failure","error"\]'\), github\.event\.deployment_status\.state/);
   });
   it('tace quando non c\'è niente da dire', () => {
-    assert.equal(messaggio('versione', { versione: '0.7.0', prima: '0.7.0', note: [] }), null);
+    assert.equal(messaggio('deployment', { stato: 'success' }), null);
     assert.equal(messaggio('deployment', { stato: 'in_progress' }), null);
     assert.equal(messaggio('errore', { workflow: 'CI', conclusione: 'success', ramo: 'main' }), null);
     assert.equal(messaggio('errore', { workflow: 'CI', conclusione: 'cancelled', ramo: 'main' }), null);
-    assert.throws(() => messaggio('altro', {}));
+    assert.throws(() => messaggio('versione', { versione: '0.7.0' }), /sconosciuto/);
   });
   it('rami e titoli scritti da fuori non diventano link o menzioni, e i testi lunghi si tagliano', () => {
     const d = messaggio('errore', { workflow: 'CI', conclusione: 'failure', ramo: '[qui](https://male.it)', titolo: '@everyone <@&1> **ciao**\nriga' })!.embeds[0]!.description!;

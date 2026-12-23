@@ -1,28 +1,21 @@
-// Un messaggio su Discord dalle GitHub Actions: release nuove, versioni nuove, deployment, workflow falliti.
-//   node scripts/discord.mjs release|versione|deployment|errore      (i dati arrivano dalle variabili d'ambiente del workflow)
+// Un messaggio su Discord dalle GitHub Actions: la release pubblicata, e quello che va storto (un deployment o un workflow fallito).
+//   node scripts/discord.mjs release|deployment|errore      (i dati arrivano dalle variabili d'ambiente del workflow)
 // L'indirizzo del webhook arriva solo dal segreto DISCORD_WEBHOOK_URL e non si stampa mai, nemmeno negli errori.
 // Il repository è privato: nei messaggi niente link a GitHub, chi legge su Discord non potrebbe aprirli.
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
-const COLORI = { viola: 5650149, verde: 1016384, rosso: 12326691 };
+const COLORI = { viola: 5650149, rosso: 12326691 };
 const taglia = (s, n) => { const t = String(s ?? '').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 /** Un nome che arriva da fuori (ramo, titolo di un commit) non deve diventare un link, una menzione o altro markdown. */
 const pulito = (s, n = 120) => taglia(s, n).replace(/[\r\n]+/g, ' ').replace(/[`*_~|<>[\]()\\@]/g, '');
-const elenco = (note) => (note ?? []).slice(0, 8).map((x) => `• ${taglia(x, 300)}`).join('\n');
 
 /** Il messaggio, dai dati del workflow. `null`: non c'è niente da dire. */
 export function messaggio(tipo, d) {
   const uno = (title, description, color) => ({ username: 'Scoutly', allowed_mentions: { parse: [] }, embeds: [{ title: taglia(title, 250), ...(description ? { description: taglia(description, 3500) } : {}), color }] });
   if (tipo === 'release') return uno(d.nome || `Scoutly ${d.tag}`, d.testo, COLORI.viola);
-  if (tipo === 'versione') return d.versione === d.prima ? null : uno(`Scoutly ${d.versione}: pubblicazione in corso`, elenco(d.note), COLORI.viola);
-  if (tipo === 'deployment') {
-    if (d.stato === 'success') return uno(d.online ? `Scoutly ${d.online} è online` : 'Deployment riuscito', d.online ? '' : 'Il server non ha ancora detto che versione ha: succede nei primi secondi.', COLORI.verde);
-    return ['failure', 'error'].includes(d.stato) ? uno('Il deployment non è riuscito', 'Scoutly resta alla versione di prima. Il motivo è nei registri del servizio su Railway.', COLORI.rosso) : null;
-  }
+  // Un deployment riuscito non si annuncia: succede a ogni caricamento, e la novità la dice la release.
+  if (tipo === 'deployment') return ['failure', 'error'].includes(d.stato) ? uno('Il deployment non è riuscito', 'Scoutly resta alla versione di prima. Il motivo è nei registri del servizio su Railway.', COLORI.rosso) : null;
   if (tipo === 'errore') return ['failure', 'timed_out', 'startup_failure'].includes(d.conclusione) ? uno(`GitHub Actions: «${pulito(d.workflow, 60)}» non è riuscito`, `${d.conclusione === 'timed_out' ? 'Tempo scaduto' : 'Un passo è fallito'} su ${pulito(d.ramo, 80) || 'un ramo'}${d.titolo ? `: ${pulito(d.titolo)}` : ''}. Il registro è nella scheda Actions del repository.`, COLORI.rosso) : null;
-  throw new Error('Tipo sconosciuto: usa release, versione, deployment o errore.');
+  throw new Error('Tipo sconosciuto: usa release, deployment o errore.');
 }
 
 export const eWebhook = (u) => /^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w-]+(?:\?\S*)?$/.test(u);
@@ -46,21 +39,7 @@ async function dati(tipo, env) {
     const j = await r.json();
     return { tag: env.TAG, nome: j.name, testo: j.body };
   }
-  if (tipo === 'versione') {
-    const v = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'version.json'), 'utf8'));
-    return { versione: v.version, note: v.notes, prima: env.PRIMA ?? '' };
-  }
-  if (tipo === 'deployment') {
-    // «Riuscito» lo dice Railway; che versione risponde davvero lo dice Scoutly.
-    let online = null;
-    if (env.STATO === 'success' && /^https:\/\//.test(env.INDIRIZZO ?? '')) {
-      for (let i = 0; i < 6 && !online; i++) {
-        online = await fetch(new URL('/salute', env.INDIRIZZO), { signal: AbortSignal.timeout(8000) }).then((r) => r.json()).then((j) => (/^\d+\.\d+\.\d+$/.test(j.versione) ? j.versione : null), () => null);
-        if (!online) await new Promise((f) => setTimeout(f, 5000));
-      }
-    }
-    return { stato: env.STATO, online };
-  }
+  if (tipo === 'deployment') return { stato: env.STATO };
   return { workflow: env.WORKFLOW, conclusione: env.CONCLUSIONE, ramo: env.RAMO, titolo: env.TITOLO };
 }
 

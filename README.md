@@ -71,6 +71,7 @@ Tutte le variabili d'ambiente sono spiegate in [.env.esempio](.env.esempio); com
 | --- | --- | --- |
 | «Vinted è in pausa, riprende …» (o eBay, o Subito) | Ha rifiutato una lettura (403, 429 o verifica) | Niente: Scoutly aspetta e riprova da solo con una lettura. Se rifiuta ancora, aspetta il doppio, fino a una settimana. Se succede sempre, da quel server non si legge: per eBay ci sono le chiavi ufficiali, per Subito gli avvisi email |
 | «Vinted è spento» | L'ha spento chi gestisce, con il motivo | **Gestione › Marketplace** |
+| Manca «Gestione» | Sei entrato con un'email che non è in `SCOUTLY_GESTORI` | Entra con l'altra, oppure aggiungi questa dopo una virgola e riavvia |
 | «Non sta guardando» | Il lavoro in sottofondo è fermo | A casa: chiudi e riapri Scoutly. Online: guarda **Gestione › Panoramica** |
 | eBay «Accesso da rifare» | Con le chiavi: eBay non le accetta | **Gestione › Collegamenti**: controlla che siano di produzione e salvale di nuovo |
 | Subito «Legge gli avvisi email · le pagine le rifiuta questo server» | Le pagine no, le email inoltrate sì | Niente: gli avvisi arrivano dalle email |

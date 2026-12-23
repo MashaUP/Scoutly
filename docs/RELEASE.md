@@ -6,7 +6,7 @@ Dove gira: **Railway** (la produzione di Andrea) oppure **una macchina tua** con
 
 1. Carica i file sul repository, ramo `main`.
 2. *Releases › Draft a new release*, tag `vx.y.z` uguale a `version.json`, pubblica.
-3. Il workflow **Release** controlla il tag, rifà le prove, allega `Scoutly_GitHub.zip` e l'impronta SHA-256, aggiorna la macchina (se ci sono i segreti) e annuncia su Discord.
+3. Il workflow **Release** controlla il tag, rifà le prove, allega `Scoutly_GitHub.zip` e l'impronta SHA-256, aggiorna la macchina (se ci sono i segreti) e annuncia su Discord. Al caricamento dei file Discord tace: scrive solo per una release, o se un workflow o un deployment fallisce.
 
 La versione si scrive in `version.json`, in `package.json` e nel CHANGELOG: `npm run check` si ferma se non coincidono.
 
@@ -28,13 +28,13 @@ Le migrazioni aggiungono e basta (`npm run check` lo controlla), quindi la versi
 
 Un progetto con due servizi: Scoutly (dal repository GitHub) e PostgreSQL.
 
-**Variabili indispensabili:** `SCOUTLY_MODO=server`, `SCOUTLY_URL=https://DOMINIO`, `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `SCOUTLY_CHIAVE` (32 byte casuali in base64: `openssl rand -base64 32`), `SCOUTLY_GESTORI` o `INITIAL_ADMIN_EMAIL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `RAILWAY_DOCKERFILE_PATH=deploy/Dockerfile`.
+**Variabili indispensabili:** `SCOUTLY_MODO=server`, `SCOUTLY_URL=https://DOMINIO`, `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `SCOUTLY_CHIAVE` (32 byte casuali in base64: `openssl rand -base64 32`), `SCOUTLY_GESTORI` (le email Google di chi vede «Gestione», separate da una virgola: quelle con cui si entra in Scoutly), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `RAILWAY_DOCKERFILE_PATH=deploy/Dockerfile`.
 
 **Impostazioni del servizio Scoutly:**
 
 | Dove | Valore | Perché |
 | --- | --- | --- |
-| Piano | Hobby o superiore | Finita la prova gratuita di 30 giorni, il piano Free addormenta i servizi fermi e dà al massimo 0,5 GB di memoria ([prezzi](https://railway.com/pricing), 23/12/2026): Scoutly smetterebbe di cercare. La prova di ripristino delle copie chiede circa 700 MB per qualche secondo |
+| Piano | Hobby o superiore | La prova gratuita finisce dopo 30 giorni o 5 $ di credito, quello che arriva prima, e i servizi si fermano ([documentazione](https://docs.railway.com/pricing/free-trial), 23/12/2026). Il piano Free obbliga a tenere acceso Serverless e dà al massimo 0,5 GB di memoria. La prova di ripristino delle copie chiede circa 700 MB per qualche secondo |
 | Healthcheck Path | `/health` | La versione nuova prende il posto della vecchia solo quando risponde: Scoutly apre la porta dopo aver raggiunto il database e finito le migrazioni. Non usare `/ready`: Railway continua a controllare anche dopo e riavvia chi non risponde, e per un intoppo del database un riavvio non serve |
 | Wait for CI | acceso | Un caricamento con prove fallite non va online |
 | Serverless | spento | Addormentato, Scoutly non cerca |
@@ -171,7 +171,7 @@ Una al giorno, cifrate, le ultime 14; una volta alla settimana Scoutly ne ripris
   COPIE_S3_CHIAVE=${{Bucket.ACCESS_KEY_ID}}
   COPIE_S3_SEGRETO=${{Bucket.SECRET_ACCESS_KEY}}
   ```
-  Costa 0,015 $ al mese per gigabyte ([prezzi](https://docs.railway.com/storage-buckets/billing)): 14 copie di qualche centinaio di KB sono molto meno di un centesimo. Un volume invece costringerebbe a girare come root e a fermarsi a ogni deploy.
+  Costa circa 0,015 $ al mese: 14 copie di qualche centinaio di KB pesano poco, ma Railway fa pagare sempre un gigabyte intero ([prezzi](https://docs.railway.com/storage-buckets/billing)). Un volume invece costringerebbe a girare come root e a fermarsi a ogni deploy.
 - **Cloudflare R2, Backblaze B2, AWS:** le stesse variabili. Per un server S3 tuo può servire `COPIE_S3_STILE=percorso`.
 - **Macchina tua:** già pronte, nel volume `copie`. In più, ogni notte, `scoutly.sh copia` ne fa una di PostgreSQL in `~/scoutly/copie`, e il workflow **Server** la porta fuori per 30 giorni.
 
@@ -195,8 +195,7 @@ La chiave deve essere quella con cui la copia è stata fatta. Le copie di `scout
 
 | Nome | Tipo | Serve per |
 | --- | --- | --- |
-| `DISCORD_WEBHOOK_URL` | segreto | annunci di release, versioni, deployment ed errori delle Actions su Discord |
-| `SCOUTLY_URL` | variabile | l'indirizzo pubblico, per dire su Discord quale versione è davvero online |
+| `DISCORD_WEBHOOK_URL` | segreto | l'annuncio di ogni release su Discord, e un messaggio se un workflow o un deployment fallisce |
 | `SERVER_HOST`, `SERVER_USER`, `SERVER_SSH_KEY`, `SERVER_KNOWN_HOSTS` | segreti | solo con una macchina tua: aggiornarla e portare fuori le copie |
 
 **Cambiare un link senza versione nuova:** modifica `links.json` su `main` e aumenta `revision`. Railway ricostruisce; su una macchina tua lo porta il workflow **Server**. `"enabled": false` nasconde il link.

@@ -1,16 +1,8 @@
 {
-  "version": "0.7.0",
+  "version": "0.7.1",
   "date": "2026-12-23",
   "notes": [
-    "Scrivi cosa cerchi come lo diresti, incolla un link o una lista di desideri, parti da un modello. L'anteprima dice se la ricerca è troppo generica o troppo stretta.",
-    "Watchlist anche da un link: storia dei prezzi e delle modifiche, note, stati, confronto, voto di convenienza e avviso se scende o sparisce.",
-    "Centro notifiche, riepiloghi al posto delle raffiche, avvisi solo per i prezzi bassi se vuoi così.",
-    "Italiano, inglese, francese e tedesco. Tema chiaro, scuro o come il dispositivo.",
-    "Avvio guidato, diciotto guide, diagnostica del conto e segnalazioni con risposta dentro Scoutly.",
-    "Ricerche in comune con altre persone, link per condividere, cestino e archivio.",
-    "I marketplace che rifiutano le letture si fermano e riprovano da soli, con calma.",
-    "Per chi gestisce: pannello con ruoli e verifica in due passaggi, copie di sicurezza cifrate, email via web, WhatsApp ufficiale, manutenzione programmata.",
-    "Corretti gli «avvisi non partiti» dove il server non può spedire email, e «Scheda video con scatola» scambiata per una scatola vuota.",
-    "Tutto quello che avevi resta: ricerche, canali, collegamenti, preferiti e impostazioni."
+    "Per chi gestisce: «Gestione» si apre anche dalle Impostazioni, e se sei entrato con l'email sbagliata la pagina lo dice e ti fa cambiare account.",
+    "Un riavvio del server non può più togliere «Gestione» all'unica persona che ce l'ha."
   ]
 }

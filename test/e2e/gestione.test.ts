@@ -40,12 +40,34 @@ describe('Chi gestisce e chi usa', () => {
   after(async () => { await p.smonta(); rmSync(cartella, { recursive: true, force: true }); });
 
   it('chi non gestisce non vede il pannello, nemmeno scrivendo l\'indirizzo o chiamando il server', async () => {
-    await lei.goto(`${p.url}/admin`);
-    await lei.getByRole('heading', { name: 'Pagina non trovata' }).waitFor();
+    await lei.goto(`${p.url}/impostazioni`);
+    await lei.getByRole('heading', { name: 'Impostazioni', level: 1 }).waitFor();
     assert.equal(await lei.getByRole('link', { name: 'Gestione' }).count(), 0);
+    await lei.goto(`${p.url}/admin`);
+    await lei.getByRole('heading', { name: 'Questa pagina è di chi gestisce Scoutly' }).waitFor();
+    assert.match((await lei.locator('.vuoto').textContent())!, /Sei entrato con bianca@prova\.it, che non è tra i gestori/);
+    assert.equal(await lei.getByRole('link', { name: 'Gestione' }).count(), 0);
+    await foto(lei, 'gestione-non-gestore');
     const stati = await lei.evaluate(async () => Promise.all(['panoramica', 'persone', 'copie', 'registro', 'bandiere'].map(async (x) => (await fetch(`/api/gestione/${x}`)).status)));
     assert.deepEqual([...new Set(stati)], [403]);
     errori[1]!.length = 0;
+  });
+
+  it('chi gestisce ma è entrato con un\'altra email lo capisce, cambia account e trova «Gestione» nelle Impostazioni', async () => {
+    p.google.persona = { sub: '3003', email: 'andrea.personale@prova.it', nome: 'Andrea' };
+    const f = await p.finestra();
+    await p.entra(f.pagina);
+    await f.pagina.goto(`${p.url}/gestione`);
+    await f.pagina.getByText('Sei entrato con andrea.personale@prova.it, che non è tra i gestori.').waitFor();
+    await f.pagina.getByRole('button', { name: 'Entra con un\'altra email' }).click();
+    p.google.persona = { sub: '1001', email: 'andrea@prova.it', nome: 'Andrea' };
+    await f.pagina.getByRole('link', { name: 'Entra con Google' }).first().click();
+    await f.pagina.getByRole('heading', { level: 1, name: /Ciao/ }).waitFor();
+    await f.pagina.goto(`${p.url}/impostazioni`);
+    await f.pagina.locator('#pagina').getByRole('link', { name: 'Gestione' }).click();
+    await f.pagina.getByRole('heading', { name: 'Prima accendi la verifica in due passaggi' }).waitFor();
+    await f.contesto.close();
+    await p.db.q(`delete from utenti where email = 'andrea.personale@prova.it'`);
   });
 
   it('il primo gestore viene dalla configurazione, e il pannello si apre solo con la verifica in due passaggi', async () => {

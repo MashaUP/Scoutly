@@ -11,6 +11,7 @@ import { URGENZA_DI_SERIE, aggiornaSpec } from '../../src/condiviso/spec.ts';
 import { casuale, Cassaforte, impronta } from '../../src/server/cifra.ts';
 import { apriInterno, migra, type Db } from '../../src/server/db.ts';
 import { apriCopia, migrazioneDi, ripristina } from '../../src/server/gestione/copie.ts';
+import { allineaRuoli } from '../../src/server/http/accesso.ts';
 import { creaApp } from '../../src/server/http/app.ts';
 import { ordinaRicerche, salvaRicerca } from '../../src/server/motore/ricerche.ts';
 import { mondo, spec } from '../aiuti.ts';
@@ -141,6 +142,10 @@ describe('aggiornamento dalla 0.6.0', () => {
       const leggi = async (percorso: string): Promise<Record<string, unknown>> => { const r = await app.request(percorso, { headers: { cookie: `__Host-scoutly=${gettone}`, host: 'scoutly.prova' } }); assert.equal(r.status, 200, percorso); return (await r.json()) as Record<string, unknown>; };
       const io = await leggi('/api/io');
       assert.deepEqual([io.email, io.ruolo], ['andrea@prova.it', 'gestore']);
+      // Il primo avvio ricontrolla i ruoli: nelle variabili di questo server l'email non c'è, e il pannello deve restare lo stesso.
+      assert.deepEqual(m.ctx.cfg.gestori, []);
+      await allineaRuoli(m.ctx);
+      assert.equal((await leggi('/api/io')).ruolo, 'gestore');
       assert.deepEqual(((await leggi('/api/ricerche')).voci as { titolo: string; stato: string }[]).map((r) => [r.titolo, r.stato]), [['Azul', 'pausa'], ['Root', 'attiva']]);
       assert.deepEqual(((await leggi('/api/trovati?vista=preferiti')).voci as { titolo: string; tag: string[] }[]).map((r) => [r.titolo, r.tag]), [['Root ITA', ['regalo']]]);
       assert.equal((await leggi('/api/dashboard')).avvisiFalliti, 1, 'resta solo quello fallito davvero');

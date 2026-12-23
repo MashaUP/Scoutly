@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { SearchX } from 'lucide-react';
+import { LogOut, SearchX, ShieldCheck } from 'lucide-react';
 import type { Spec } from '../condiviso/tipi.ts';
 import { Visita } from './componenti/avvio.tsx';
 import { Attesa, Bottone, Guasto, Vuoto } from './componenti/base.tsx';
@@ -11,7 +11,7 @@ import { Marchio } from './componenti/logo.tsx';
 import { Modulo } from './componenti/modulo.tsx';
 import { Piede, useVersioneNuova } from './componenti/piede.tsx';
 import { mettiFuso } from './date.ts';
-import { k, mettiLingua, tr, tx, useLingua } from './lingua.ts';
+import { k, mettiLingua, ric, tr, tx, useLingua } from './lingua.ts';
 import { Alert, Watchlist } from './pagine/alert.tsx';
 import { Benvenuto } from './pagine/benvenuto.tsx';
 import { Dashboard } from './pagine/dashboard.tsx';
@@ -39,6 +39,14 @@ const TITOLI: Record<string, string> = {
   '': k('Dashboard'), ricerche: k('Ricerche'), alert: k('Alert'), preferiti: k('Watchlist'), analytics: k('Analytics'), impostazioni: k('Impostazioni'), notifiche: k('Notifiche'), avvio: k('Avvio guidato'), guide: k('Guide e aiuto'),
   supporto: k('Segnala un problema'), diagnostica: k('Diagnostica account'), novita: k('Novità'), condiviso: k('Link condiviso'), gestione: k('Gestione'), privacy: k('Privacy'), cookie: k('Cookie'), termini: k('Condizioni d\'uso'),
 };
+/** Chi apre il pannello senza gestirlo: di solito è chi gestisce davvero, entrato con un'altra email. */
+const NonGestisci = ({ io }: { io: Io }) => (
+  <Vuoto icona={ShieldCheck} titolo={tx('Questa pagina è di chi gestisce Scoutly')}>
+    <p>{ric('Sei entrato con {0}, che non è tra i gestori.', <strong>{io.email}</strong>)}</p>
+    <p>{ric('Se lo gestisci tu, entra con l\'altra email. Oppure aggiungi questa alla variabile <0>SCOUTLY_GESTORI</0> del server, dopo una virgola, e riavvialo.', <code />)}</p>
+    <span className="vuoto-azioni"><Bottone tono="primo" icona={LogOut} onClick={esci}>{tx('Entra con un\'altra email')}</Bottone><Vai a="/" className="bottone bottone-secondo"><span>{tx('Torna alla dashboard')}</span></Vai></span>
+  </Vuoto>
+);
 /** Si aprono anche senza conto. */
 const PUBBLICHE = ['conferma', 'disiscrivi', 'a', 'privacy', 'cookie', 'termini'];
 
@@ -85,6 +93,7 @@ function Dentro({ io }: { io: Io }) {
   else if (sezione === 'diagnostica') pagina = <Diagnostica io={io} />;
   else if (sezione === 'condiviso' && id) pagina = <Condiviso codice={id} />;
   else if (sezione === 'gestione' && io.ruolo !== 'utente') pagina = <Gestione io={io} parte={id ?? null} />;
+  else if (sezione === 'gestione') pagina = <NonGestisci io={io} />;
   else pagina = <Vuoto icona={SearchX} titolo={tx('Pagina non trovata')}><p><Vai a="/">{tx('Torna alla dashboard')}</Vai></p></Vuoto>;
 
   return (

@@ -56,6 +56,16 @@ describe('HTTP', () => {
       assert.equal((await m.db.uno<{ n: number }>('select count(*)::int as n from canali'))!.n, 1);
     });
 
+    it('chi gestiva da solo resta gestore anche rientrando, finché non arriva l\'account dell\'elenco', async () => {
+      const rientra = async (sub: string, email: string): Promise<unknown> => { google.persona = { sub, email, nome: sub }; return (await chiama((await entra()).biscotto, 'GET', '/api/io')).j.ruolo; };
+      assert.equal(await rientra('unica', 'unica@prova.it'), 'utente');
+      await m.db.q(`update utenti set ruolo = 'gestore' where google_sub = 'unica'`);
+      assert.equal(await rientra('unica', 'unica@prova.it'), 'gestore');
+      assert.equal(await rientra('dell-elenco', 'capo@prova.it'), 'gestore');
+      assert.equal(await rientra('unica', 'unica@prova.it'), 'utente');
+      await m.db.q(`delete from utenti where google_sub in ('unica', 'dell-elenco')`);
+    });
+
     it('una risposta di Google che non torna non fa entrare nessuno', async () => {
       const prima = (await m.db.uno<{ n: number }>('select count(*)::int as n from sessioni'))!.n;
       google.persona = { sub: 'x', email: 'x@prova.it', nome: 'X' };

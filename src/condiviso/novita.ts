@@ -4,6 +4,10 @@ export type TipoNovita = 'nuovo' | 'migliorato' | 'corretto' | 'importante' | 'n
 export type Rilascio = { versione: string; data: string; voci: { tipo: TipoNovita; testo: string }[] };
 
 export const NOVITA: readonly Rilascio[] = [
+  { versione: '0.7.1', data: '2026-12-23', voci: [
+    { tipo: 'migliorato', testo: 'Per chi gestisce: «Gestione» si apre anche dalle Impostazioni, e se sei entrato con l\'email sbagliata la pagina lo dice e ti fa cambiare account.' },
+    { tipo: 'corretto', testo: 'Un riavvio del server poteva togliere «Gestione» all\'unica persona che ce l\'aveva.' },
+  ] },
   { versione: '0.7.0', data: '2026-12-23', voci: [
     { tipo: 'importante', testo: 'Uscire, aggiornare o cambiare dispositivo non cancella niente: ricerche, canali e collegamenti restano. Le ricerche eliminate passano prima dal cestino.' },
     { tipo: 'nuovo', testo: 'Ricerca avanzata: condizioni AND, OR e NOT, nomi equivalenti («PS5» vale «PlayStation 5»), marche e tipi da escludere, prezzo flessibile, distanza da un comune.' },

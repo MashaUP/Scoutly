@@ -1,5 +1,19 @@
 # Novità
 
+## 0.7.1 (23 dicembre 2026)
+
+Correzioni (PATCH). Nessuna migrazione e nessuna variabile nuova: il database resta quello della 0.7.0.
+
+**Corretto: Discord avvisava al caricamento dei file.** Sintomo: a ogni caricamento su `main` arrivavano due messaggi, «pubblicazione in corso» e poi «è online», prima della release. Causa: il workflow `discord.yml` partiva al push e a ogni deployment riuscito. Correzione: l'annuncio è uno solo e lo manda `release.yml` quando la release è pubblicata, finite le prove. Al caricamento Discord tace; resta un messaggio se un workflow o un deployment fallisce. La variabile `SCOUTLY_URL` su GitHub non serve più.
+
+**Corretto: un riavvio poteva togliere «Gestione» all'unico gestore.** Sintomo: il pannello spariva e nessuno poteva più aprirlo. Causa: dalla 0.7.0 i ruoli si ricontrollano a ogni avvio, e con `SCOUTLY_GESTORI` vuota, o con dentro un'email senza account, chi gestiva diventava una persona come le altre. Correzione: finché non c'è un altro gestore che può entrare, chi gestiva resta gestore, anche uscendo e rientrando; nei registri del server un avviso dice cosa sistemare.
+
+**Migliorato**
+- Chi apriva `/gestione` senza esserne gestore leggeva «Pagina non trovata». Adesso legge con quale email è entrato, può cambiare account e sa quale variabile controllare. Sul server di Andrea era questo: in `SCOUTLY_GESTORI` c'era un'altra sua email.
+- «Gestione» si apre anche dalle Impostazioni, dove stava fino alla 0.6.0.
+
+**Documenti:** `SCOUTLY_GESTORI` accetta più email, separate da una virgola; il Bucket di Railway costa circa 0,015 $ al mese, perché si paga sempre un gigabyte intero; alla fine della prova gratuita di Railway i servizi si fermano.
+
 ## 0.7.0 (23 dicembre 2026)
 
 Funzioni nuove, compatibili (MINOR). Migrazione 005: aggiunge tabelle, colonne e indici, non toglie e non riscrive niente. Ricerche, canali, chiavi, preferiti, impostazioni e accessi restano: due test partono da un database della 0.5.0 e della 0.6.0 e confrontano riga per riga, e chi era dentro resta dentro. **Tornare alla 0.6.0 si può:** le sue 114 prove d'integrazione passano sul database della 0.7.0 (`docs/RELEASE.md`). Nessuna dipendenza nuova.
