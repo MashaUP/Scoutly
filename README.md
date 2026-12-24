@@ -4,7 +4,7 @@ Dici una volta cosa cerchi e quanto vuoi spendere. Scoutly guarda su Vinted, eBa
 
 ![La dashboard, con annunci di prova](docs/img/dashboard.png)
 
-Versione attuale e novità: [CHANGELOG.md](CHANGELOG.md). Repository privato, pagina aperta a tutti, gratis.
+Versione attuale e novità: [CHANGELOG.md](CHANGELOG.md). Pagina aperta a tutti, gratis. Il codice si può leggere, non riusare: vedi [LICENSE](LICENSE).
 
 ## Cosa fa
 

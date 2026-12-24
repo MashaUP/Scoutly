@@ -172,5 +172,5 @@ Giudizio, regole per marketplace, avvisi e interfaccia non cambiano. Un marketpl
 ## Differenze dagli standard della cartella
 
 - Ha dipendenze e una costruzione (G8): servono un database, la posta e l'interfaccia. Dalla 0.6.0 anche `teleproto` (MIT, versione bloccata): parlare con Telegram come un utente (MTProto) non si fa con poche righe. La 0.7.0 non ne aggiunge: codici QR, TOTP, firma S3, WhatsApp, email via web ed Excel sono poche righe ciascuno, provate con gli esempi ufficiali dove ci sono.
-- `version.json` e `links.json` li serve l'app, perché il repository è privato (G7). Si cambiano senza una versione nuova con il workflow `server.yml`.
-- Licenza «tutti i diritti riservati» invece di MIT (G8): il repository è privato e potrebbe diventare a pagamento.
+- `version.json` e `links.json` li serve l'app: la scelta risale a quando il repository era privato (G7) e resta valida. Si cambiano senza una versione nuova con il workflow `server.yml`.
+- Licenza «tutti i diritti riservati» invece di MIT (G8): il codice è pubblico, ma il progetto potrebbe diventare a pagamento.
